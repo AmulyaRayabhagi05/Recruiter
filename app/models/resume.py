@@ -6,6 +6,7 @@ repository upgrades old versions on read so this model only ever sees the curren
 
 v1: identity, skills, jobs, education.
 v2: contact, certifications, projects, languages, raw section text, original file.
+    (+ Phase 5: skill_ancestors, unmapped_skills, certification skills: additive with defaults.)
 """
 
 from datetime import date, datetime
@@ -41,6 +42,7 @@ class Certification(BaseModel):
     name: str
     issuer: str | None = None
     year: int | None = None
+    skills: list[str] = Field([], description="Knowledge-base skill ids it covers")
 
 
 class Project(BaseModel):
@@ -85,6 +87,13 @@ class NewResume(BaseModel):
     summary: str | None = None
     skills: list[str] = []
     skill_categories: list[str] = []
+    # Added in Phase 5 with defaults, so stored v2 documents read as is (no version bump).
+    skill_ancestors: list[str] = Field(
+        [], description="Inherited from the knowledge base (AWS -> cloud): match, but rank lower"
+    )
+    unmapped_skills: list[str] = Field(
+        [], description="Skills not in the knowledge base yet (queued for review)"
+    )
     jobs: list[Job] = []
     education: list[Education] = []
     # v2
@@ -107,3 +116,13 @@ class ResumePage(BaseModel):
     next_cursor: str | None = Field(
         None, description="Pass as `cursor` to get the next page; null on the last page"
     )
+
+
+class ResumeTags(BaseModel):
+    """The knowledge-base fields of one resume, read and rewritten when the KB changes."""
+
+    id: str
+    skills: list[str]
+    skill_ancestors: list[str] = []
+    skill_categories: list[str] = []
+    unmapped_skills: list[str] = []

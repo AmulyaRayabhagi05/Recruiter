@@ -5,13 +5,13 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 
 from bson import ObjectId
-from pymongo import DESCENDING
+from pymongo import DESCENDING, UpdateOne
 from pymongo.asynchronous.database import AsyncDatabase
 from pymongo.errors import BulkWriteError
 
 from app.core.errors import ConflictError
 from app.interfaces.resume_repository import PageKey
-from app.models.resume import CURRENT_SCHEMA_VERSION, NewResume, Resume
+from app.models.resume import CURRENT_SCHEMA_VERSION, NewResume, Resume, ResumeTags
 from app.repositories.mongo import RESUMES, Document
 
 logger = logging.getLogger(__name__)
@@ -109,6 +109,33 @@ class MongoResumeRepository:
             raise
         logger.info("resumes.inserted", extra={"count": len(result.inserted_ids)})
         return [str(i) for i in result.inserted_ids]
+
+    async def list_tags(
+        self, skill_ids: list[str] | None = None, unmapped: list[str] | None = None
+    ) -> list[ResumeTags]:
+        if skill_ids == [] and unmapped == []:
+            return []
+        cursor = self._col.find(tags_filter(skill_ids, unmapped), TAG_FIELDS)
+        return [ResumeTags(id=str(d.pop("_id")), **d) async for d in cursor]
+
+    async def set_tags(self, tags: list[ResumeTags]) -> None:
+        if not tags:
+            return
+        updates = [UpdateOne(id_filter(t.id), {"$set": t.model_dump(exclude={"id"})}) for t in tags]
+        await self._col.bulk_write(updates, ordered=False)
+        logger.info("resumes.retagged", extra={"count": len(tags)})
+
+
+TAG_FIELDS = {"skills": 1, "skill_ancestors": 1, "skill_categories": 1, "unmapped_skills": 1}
+
+
+def tags_filter(skill_ids: list[str] | None, unmapped: list[str] | None) -> Document:
+    clauses: list[Document] = []
+    if skill_ids:
+        clauses.append({"skills": {"$in": skill_ids}})
+    if unmapped:
+        clauses.append({"unmapped_skills": {"$in": unmapped}})
+    return {"$or": clauses} if clauses else {}
 
 
 # Query builders are module-level so the index tests explain the *exact* queries used.

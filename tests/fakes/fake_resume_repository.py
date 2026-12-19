@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 
 from app.core.errors import ConflictError
 from app.interfaces.resume_repository import PageKey
-from app.models.resume import NewResume, Resume
+from app.models.resume import NewResume, Resume, ResumeTags
 
 _BASE_TIME = datetime(2026, 1, 1, tzinfo=UTC)
 
@@ -44,6 +44,28 @@ class FakeResumeRepository:
                 self.embeddings[rid] = embeddings[len(ids)]
             ids.append(rid)
         return ids
+
+    async def list_tags(
+        self, skill_ids: list[str] | None = None, unmapped: list[str] | None = None
+    ) -> list[ResumeTags]:
+        everything = skill_ids is None and unmapped is None
+        return [
+            ResumeTags(
+                id=r.id,
+                skills=r.skills,
+                skill_ancestors=r.skill_ancestors,
+                skill_categories=r.skill_categories,
+                unmapped_skills=r.unmapped_skills,
+            )
+            for r in self.items.values()
+            if everything
+            or set(r.skills) & set(skill_ids or [])
+            or set(r.unmapped_skills) & set(unmapped or [])
+        ]
+
+    async def set_tags(self, tags: list[ResumeTags]) -> None:
+        for t in tags:
+            self.items[t.id] = self.items[t.id].model_copy(update=t.model_dump(exclude={"id"}))
 
 
 def new_resume(name: str = "Ada Lovelace", **fields: object) -> NewResume:
