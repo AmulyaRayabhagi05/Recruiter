@@ -47,3 +47,7 @@ One dated line per step. Newest at the bottom.
 - 2026-12-19: KB checkpoint answered: O*NET + best extras, tech now but domain-agnostic, parent matches rank lower, auto-accept LLM proposals at >= 0.85. Recorded in decision 005.
 - 2026-12-19: Built the KB: curated core (`app/kb/tech_core.toml`) + O*NET 31.1 importer, precomputed ancestors, tagging at ingest (skills, ancestors, categories, certifications), unknown-term counts, LLM proposer, review endpoints, synonyms, targeted re-tag. The merge rule had to keep kinds apart (a cycle) and ignore O*NET parents for curated skills (AWS under "database").
 - 2026-12-19: Live check on local Atlas: real O*NET import = 8,920 skills, 10 conflicts, ~4.6 s incl. re-tag of 2,000 resumes. 5 PDFs via Groq: certifications wrongly tagged a category ("Data Engineer" -> data), fixed to skills only; Groq shortened names, prompt now keeps them as written. `propose_kb` auto-accepted databricks, next.js and helm (0.9-0.95) and re-tagged their resumes.
+
+## Phase 6: Keyword search + filters (`feature/6-keyword-search`)
+
+- 2026-12-19: Phase 5 approved. PR #5 merged into `mock`. Branched `feature/6-keyword-search`.
