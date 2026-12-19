@@ -7,7 +7,17 @@ No real people: names, companies and schools are built from small word lists. Th
 import random
 from datetime import date
 
-from app.models.resume import Education, Job, NewResume
+from app.models.resume import (
+    Certification,
+    Contact,
+    Education,
+    Job,
+    NewResume,
+    Project,
+    SpokenLanguage,
+)
+from app.services.resume_parser import redact_contact, split_sections
+from app.services.starter_skills import SKILLS, categories_for
 
 FIRST = [
     "Ava",
@@ -100,14 +110,16 @@ FIELDS = [
     "Mathematics",
     "Data Science",
 ]
-# skill -> its knowledge-base categories (a stand-in until the real KB lands in Phase 5)
-SKILLS = {
-    "aws": ["cloud"], "gcp": ["cloud"], "azure": ["cloud"], "python": ["programming"],
-    "java": ["programming"], "go": ["programming"], "typescript": ["programming", "frontend"],
-    "react": ["frontend"], "fastapi": ["backend"], "spring": ["backend"], "docker": ["devops"],
-    "kubernetes": ["devops", "cloud"], "terraform": ["devops", "cloud"], "postgresql": ["database"],
-    "mongodb": ["database"], "spark": ["data"], "airflow": ["data"], "pytorch": ["ml"],
-}  # fmt: skip
+# certification -> the skill it proves
+CERTS = {
+    "AWS Certified Solutions Architect - Associate": "aws",
+    "Google Cloud Professional Cloud Architect": "gcp",
+    "Microsoft Certified: Azure Fundamentals": "azure",
+    "Certified Kubernetes Administrator (CKA)": "kubernetes",
+    "HashiCorp Certified: Terraform Associate": "terraform",
+}
+LANGUAGES = ["Spanish", "Hindi", "Mandarin", "French", "Arabic", "Telugu", "German"]
+LEVELS = ["native", "fluent", "professional", "basic"]
 
 
 def _jobs(rng: random.Random) -> list[Job]:
@@ -130,15 +142,18 @@ def make_resume(rng: random.Random, n: int) -> NewResume:
     skills = rng.sample(sorted(SKILLS), rng.randint(3, 7))
     jobs = _jobs(rng)
     first_start = min(j.start for j in jobs if j.start)
-    return NewResume(
+    first, last = rng.choice(FIRST), rng.choice(LAST)
+    certs = [name for name, skill in CERTS.items() if skill in skills and rng.random() < 0.6]
+    project_skills = rng.sample(skills, min(2, len(skills)))
+    resume = NewResume(
         external_id=f"SYN-{n:06d}",
-        name=f"{rng.choice(FIRST)} {rng.choice(LAST)}",
+        name=f"{first} {last}",
         headline=jobs[0].title,
         location=rng.choice(CITIES),
         years_experience=round(2026 - first_start.year + first_start.month / 12, 1),
         summary=f"{jobs[0].title} experienced with {', '.join(skills[:3])}.",
         skills=skills,
-        skill_categories=sorted({c for s in skills for c in SKILLS[s]}),
+        skill_categories=categories_for(skills),
         jobs=jobs,
         education=[
             Education(
@@ -148,7 +163,49 @@ def make_resume(rng: random.Random, n: int) -> NewResume:
                 year=first_start.year - rng.randint(0, 2),
             )
         ],
+        # example.com and 555-01xx are reserved for fiction: no real person is reachable.
+        contact=Contact(
+            email=f"{first}.{last}{n}@example.com".lower(),
+            phone=f"+1 214 555 {n % 100:04d}",
+            links=[f"https://github.com/example-{n}"],
+        ),
+        certifications=[
+            Certification(name=c, year=rng.randint(first_start.year, 2026)) for c in certs
+        ],
+        projects=[
+            Project(
+                name=f"{project_skills[0].title()} toolkit",
+                description=f"Internal tool built with {' and '.join(project_skills)}.",
+                skills=project_skills,
+            )
+        ],
+        languages=[SpokenLanguage(language="English", level="native")]
+        + [SpokenLanguage(language=rng.choice(LANGUAGES), level=rng.choice(LEVELS))]
+        * rng.randint(0, 1),
     )
+    sections = split_sections(redact_contact(to_text(resume)))
+    return resume.model_copy(update={"sections": sections})
+
+
+def to_text(r: NewResume) -> str:
+    """The resume as a plain-text document with headings, as a PDF would contain it."""
+    contact = r.contact or Contact()
+    lines = [r.name, r.headline or "", r.location or "", contact.email or "", contact.phone or ""]
+    lines += contact.links
+    lines += ["", "Summary", r.summary or "", "", "Experience"]
+    lines += [
+        f"{j.title}, {j.company}, {j.start:%b %Y} - {f'{j.end:%b %Y}' if j.end else 'Present'}"
+        for j in r.jobs
+    ]
+    lines += ["", "Education"]
+    lines += [f"{e.degree} {e.field}, {e.school}, {e.year}" for e in r.education]
+    lines += ["", "Skills", ", ".join(r.skills)]
+    if r.projects:
+        lines += ["", "Projects"] + [f"{p.name}: {p.description}" for p in r.projects]
+    if r.certifications:
+        lines += ["", "Certifications"] + [f"{c.name} ({c.year})" for c in r.certifications]
+    lines += ["", "Languages"] + [f"{lang.language} ({lang.level})" for lang in r.languages]
+    return "\n".join(lines)
 
 
 def generate(count: int, seed: int = 42) -> list[NewResume]:
