@@ -67,7 +67,8 @@ class Settings(BaseSettings):
 
     extractor: ExtractorKind = ExtractorKind.HEURISTIC
     groq_api_key: SecretStr | None = None
-    groq_model: str = "llama-3.1-8b-instant"
+    # gpt-oss-20b: a Groq production model, fast and cheap. (llama-3.1-8b-instant was retired.)
+    groq_model: str = "openai/gpt-oss-20b"
     llm_min_interval_seconds: float = 2.0  # paces calls under the free-tier rate limit
 
     embedder: EmbedderKind = EmbedderKind.HASH

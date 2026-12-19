@@ -35,5 +35,11 @@ def find_skills(text: str) -> list[str]:
     return list(found)
 
 
+def normalize_skills(names: list[str]) -> list[str]:
+    """Lower-case, map aliases to skill ids ("k8s" -> "kubernetes"), drop blanks/repeats."""
+    cleaned = (n.strip().lower() for n in names if n and n.strip())
+    return list(dict.fromkeys(ALIASES.get(n, n) for n in cleaned))
+
+
 def categories_for(skills: list[str]) -> list[str]:
     return sorted({c for s in skills for c in SKILLS.get(s, [])})

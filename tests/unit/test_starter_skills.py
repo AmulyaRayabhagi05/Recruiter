@@ -1,5 +1,5 @@
 from app.services.resume_text import MAX_EMBED_CHARS, embedding_text
-from app.services.starter_skills import categories_for, find_skills
+from app.services.starter_skills import categories_for, find_skills, normalize_skills
 from tests.fakes.fake_resume_repository import new_resume
 
 
@@ -13,6 +13,14 @@ def test_find_skills_maps_aliases_in_first_seen_order() -> None:
 
 def test_find_skills_prefers_longest_and_respects_word_boundaries() -> None:
     assert find_skills("Apache Spark, gopher, react.js") == ["spark", "react"]
+
+
+def test_normalize_skills() -> None:
+    assert normalize_skills([" K8s", "kubernetes", "", "  ", "Postgres", "Rust"]) == [
+        "kubernetes",
+        "postgresql",
+        "rust",
+    ]
 
 
 def test_categories_for_is_sorted_and_unique() -> None:

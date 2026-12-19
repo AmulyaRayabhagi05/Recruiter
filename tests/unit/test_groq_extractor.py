@@ -23,7 +23,11 @@ def _reply(content: str, status: int = 200) -> Any:
 
 async def test_extracts_and_normalises_skills() -> None:
     seen: list[httpx.Request] = []
-    body = {"name": "Jane", "skills": [" AWS ", "Kubernetes", ""], "jobs": []}
+    body = {
+        "name": "Jane",
+        "skills": [" AWS ", "K8s", "kubernetes", ""],
+        "jobs": [{"company": "Acme", "title": "Dev", "start": "2020-12-01", "end": None}],
+    }
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request)
@@ -33,6 +37,7 @@ async def test_extracts_and_normalises_skills() -> None:
     assert r.name == "Jane"
     assert r.skills == ["aws", "kubernetes"]
     assert r.skill_categories == ["cloud", "devops"]
+    assert r.years_experience == 6.0  # computed from job dates, not asked of the model
     [req] = seen
     assert str(req.url) == GROQ_URL
     assert req.headers["Authorization"] == "Bearer key-123"

@@ -14,10 +14,11 @@ from typing import Any
 import httpx
 from pydantic import ValidationError
 
+from app.adapters.heuristic_extractor import years_of_experience
 from app.core.errors import UpstreamError
 from app.core.limits import MAX_LLM_INPUT_CHARS
 from app.models.resume import NewResume, ResumeSections
-from app.services.starter_skills import categories_for
+from app.services.starter_skills import categories_for, normalize_skills
 
 logger = logging.getLogger(__name__)
 
@@ -105,9 +106,11 @@ class GroqExtractor:
         raw = await self._complete(text)
         try:
             data: dict[str, Any] = json.loads(raw)
-            data["skills"] = [s.strip().lower() for s in data.get("skills") or [] if s]
+            data["skills"] = normalize_skills(data.get("skills") or [])
             data["skill_categories"] = categories_for(data["skills"])
             resume = NewResume.model_validate(data)
+            # Computed from the dates (vs asking the model): arithmetic is not an LLM strength.
+            resume.years_experience = years_of_experience(resume.jobs)
         except (json.JSONDecodeError, ValidationError, AttributeError, TypeError) as exc:
             raise UpstreamError("LLM returned data in the wrong shape") from exc
         logger.info(
