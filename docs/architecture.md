@@ -11,6 +11,10 @@ Stack: Python 3.12 + FastAPI, MongoDB Atlas (data + Atlas Search + Vector Search
 
 ## 1. System overview
 
+![Architecture](media/architecture.png)
+
+*Image source: [media/architecture.mmd](media/architecture.mmd). Detailed flow below.*
+
 ```mermaid
 flowchart LR
     subgraph Client

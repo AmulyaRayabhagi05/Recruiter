@@ -14,6 +14,10 @@ Every search can be narrowed with filters (skills, category, years of experience
 
 ## Architecture
 
+![Architecture](docs/media/architecture.png)
+
+<details><summary>Mermaid source (renders on GitHub)</summary>
+
 ```mermaid
 flowchart LR
     UI[UI / API client] -->|HTTPS| API
@@ -40,6 +44,8 @@ flowchart LR
     SRCH --> IDX
     IDX -.-> RES
 ```
+
+</details>
 
 - **Upload:** the PDF is checked by its bytes, stored in R2, and queued. A background worker extracts the text, uses an LLM **once** to turn it into structured fields, maps skills onto the knowledge base, embeds it, and saves it.
 - **Search:** pure index work (Atlas Search for keywords, Atlas Vector Search for meaning, B-tree indexes for ID and filters). **No LLM in the search path**, which keeps searches around 20–150 ms instead of seconds.
