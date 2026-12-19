@@ -42,6 +42,18 @@ class NotFoundError(AppError):
     code = "not_found"
 
 
+class UnauthorizedError(AppError):
+    status = HTTPStatus.UNAUTHORIZED
+    code = "unauthorized"
+
+
+class ConflictError(AppError):
+    """The request clashes with existing data (e.g. an external id already in use)."""
+
+    status = HTTPStatus.CONFLICT
+    code = "conflict"
+
+
 # Named InputValidationError, not ValidationError, so it never shadows pydantic's.
 class InputValidationError(AppError):
     status = HTTPStatus.UNPROCESSABLE_ENTITY

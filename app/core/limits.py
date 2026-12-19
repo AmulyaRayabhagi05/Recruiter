@@ -9,3 +9,15 @@ MAX_PAGE_SIZE = 100  # bounds response size and DB work for any list/search
 MAX_EXTERNAL_ID_LEN = 128  # external ids come from callers; keep index keys small
 
 DB_SERVER_SELECTION_TIMEOUT_MS = 5_000  # fail fast instead of hanging a request on a dead DB
+
+# --- ingest ---
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # resumes are rarely > 2 MB; bounds memory per request
+MAX_BULK_FILES = 50  # one request stays short; the queue absorbs the rest
+MAX_PDF_PAGES = 10  # longer than any resume; bounds extraction time per file
+MAX_LLM_INPUT_CHARS = 20_000  # ~5k tokens: a full resume, inside free-tier request limits
+MAX_FILENAME_LEN = 200
+
+JOB_MAX_ATTEMPTS = 3  # then the job is marked failed instead of retrying forever
+JOB_LOCK_SECONDS = 300  # a crashed worker's job becomes claimable again after this
+JOB_RETRY_DELAY_SECONDS = 30  # wait before retrying after an outside service failed
+WORKER_IDLE_POLL_SECONDS = 2.0  # how often an idle worker checks for new jobs

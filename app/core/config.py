@@ -3,12 +3,17 @@
 Rule: configuration comes from environment variables only (a local `.env` file is
 loaded for convenience). No config files, CLI flags or settings stored in the DB,
 so every environment (mock / staging / production) is configured the same way.
+
+Defaults are the offline, free choices (local disk, heuristic extractor, hash
+embedder) so `local` and `mock` need no accounts. Staging/production switch each
+outside service on explicitly, and are refused at startup if half-configured.
 """
 
 from enum import StrEnum
 from functools import lru_cache
+from typing import Self
 
-from pydantic import SecretStr
+from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -17,6 +22,21 @@ class AppEnv(StrEnum):
     MOCK = "mock"
     STAGING = "staging"
     PRODUCTION = "production"
+
+
+class FileStoreKind(StrEnum):
+    LOCAL = "local"
+    R2 = "r2"
+
+
+class ExtractorKind(StrEnum):
+    HEURISTIC = "heuristic"  # offline, rule-based; for local/mock and as a fallback
+    GROQ = "groq"
+
+
+class EmbedderKind(StrEnum):
+    HASH = "hash"  # deterministic fake vectors; for local/mock tests
+    FASTEMBED = "fastembed"
 
 
 class Settings(BaseSettings):
@@ -31,9 +51,49 @@ class Settings(BaseSettings):
     app_env: AppEnv = AppEnv.LOCAL
     log_level: str = "INFO"
 
+    # Required as X-API-Key on write routes when set. Mandatory in staging/production.
+    api_key: SecretStr | None = None
+
     # SecretStr keeps the URI (it contains the password) out of logs and reprs.
     mongodb_uri: SecretStr = SecretStr("mongodb://localhost:27017/?directConnection=true")
     mongodb_db: str = "recruiter"
+
+    file_store: FileStoreKind = FileStoreKind.LOCAL
+    file_store_dir: str = "data/local/files"
+    r2_endpoint_url: str | None = None  # https://<account-id>.r2.cloudflarestorage.com
+    r2_bucket: str | None = None
+    r2_access_key_id: SecretStr | None = None
+    r2_secret_access_key: SecretStr | None = None
+
+    extractor: ExtractorKind = ExtractorKind.HEURISTIC
+    groq_api_key: SecretStr | None = None
+    groq_model: str = "llama-3.1-8b-instant"
+    llm_min_interval_seconds: float = 2.0  # paces calls under the free-tier rate limit
+
+    embedder: EmbedderKind = EmbedderKind.HASH
+    embedding_model: str = "BAAI/bge-small-en-v1.5"
+    embedding_dim: int = 384
+
+    worker_enabled: bool = True
+
+    @model_validator(mode="after")
+    def _outside_services_fully_configured(self) -> Self:
+        missing = []
+        if self.file_store is FileStoreKind.R2:
+            r2 = {
+                "R2_ENDPOINT_URL": self.r2_endpoint_url,
+                "R2_BUCKET": self.r2_bucket,
+                "R2_ACCESS_KEY_ID": self.r2_access_key_id,
+                "R2_SECRET_ACCESS_KEY": self.r2_secret_access_key,
+            }
+            missing += [k for k, v in r2.items() if not v]
+        if self.extractor is ExtractorKind.GROQ and not self.groq_api_key:
+            missing.append("GROQ_API_KEY")
+        if self.app_env in (AppEnv.STAGING, AppEnv.PRODUCTION) and not self.api_key:
+            missing.append("API_KEY")
+        if missing:
+            raise ValueError(f"missing settings for {self.app_env.value}: {', '.join(missing)}")
+        return self
 
 
 @lru_cache
