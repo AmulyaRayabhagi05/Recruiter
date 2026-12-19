@@ -1,0 +1,4 @@
+# Normalise line endings in the repo; Windows checkouts still get CRLF where Git converts.
+* text=auto eol=lf
+*.png binary
+*.ps1 text eol=crlf
