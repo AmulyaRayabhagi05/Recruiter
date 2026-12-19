@@ -39,8 +39,22 @@ def test_job_dates_stored_as_datetimes_read_back_as_dates() -> None:
     assert str(r.jobs[0].start) == "2020-05-01"
 
 
-def test_missing_schema_version_is_treated_as_v1() -> None:
-    assert upgrade_document(_doc()).get("schema_version", 1) == 1
+def test_missing_schema_version_is_treated_as_v1_and_upgraded() -> None:
+    doc = upgrade_document(_doc())
+    assert doc["schema_version"] == CURRENT_SCHEMA_VERSION
+    assert doc["certifications"] == []
+    assert doc["contact"] is None
+
+
+def test_v1_to_v2_keeps_existing_values() -> None:
+    doc = upgrade_document(_doc(schema_version=1, skills=["aws"]))
+    assert doc["skills"] == ["aws"]
+    assert doc["projects"] == []
+
+
+def test_embedding_is_not_exposed_on_the_model() -> None:
+    r = to_resume(_doc(schema_version=2, embedding=[0.1, 0.2]))
+    assert "embedding" not in r.model_dump()
 
 
 def test_upgrades_run_in_order(monkeypatch: pytest.MonkeyPatch) -> None:

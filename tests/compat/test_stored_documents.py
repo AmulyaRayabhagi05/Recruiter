@@ -41,6 +41,7 @@ def test_old_documents_still_load(fixture: Path) -> None:
     resume = to_resume(doc)
     assert resume.id == str(doc["_id"])
     assert resume.name
+    assert "embedding" not in resume.model_dump()
 
 
 def test_a_fixture_exists_for_every_schema_version() -> None:

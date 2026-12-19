@@ -2,8 +2,8 @@ from datetime import date
 
 import pytest
 from pymongo.asynchronous.database import AsyncDatabase
-from pymongo.errors import BulkWriteError
 
+from app.core.errors import ConflictError
 from app.repositories.indexes import ensure_indexes
 from app.repositories.mongo import RESUMES, Document
 from app.repositories.resume_repository import (
@@ -51,9 +51,8 @@ async def test_get_by_external_id(repo: MongoResumeRepository) -> None:
 async def test_external_id_is_unique_but_optional(repo: MongoResumeRepository) -> None:
     await repo.insert_many([new_resume(), new_resume()])  # many without external_id: fine
     await repo.insert_many([new_resume(external_id="X")])
-    with pytest.raises(BulkWriteError) as err:
+    with pytest.raises(ConflictError):
         await repo.insert_many([new_resume(external_id="X")])
-    assert err.value.details["writeErrors"][0]["code"] == 11000  # duplicate key
 
 
 async def test_list_page_walks_all_newest_first(repo: MongoResumeRepository) -> None:

@@ -1,0 +1,23 @@
+{
+  "_id": "65f1c0ffee0000000000abce",
+  "schema_version": 2,
+  "external_id": "HR-2001",
+  "name": "Sample Person Two",
+  "headline": "Cloud Engineer",
+  "location": "Austin, TX",
+  "years_experience": 4.0,
+  "summary": "Cloud engineer building on AWS.",
+  "skills": ["aws", "terraform", "python"],
+  "skill_categories": ["cloud", "devops", "programming"],
+  "jobs": [{"company": "Initech", "title": "Cloud Engineer", "start": "2022-01-01T00:00:00Z", "end": null}],
+  "education": [{"school": "UT Austin", "degree": "BS", "field": "Computer Science", "year": 2021}],
+  "contact": {"email": "person.two@example.com", "phone": "+1 555 0100", "links": ["https://github.com/example"]},
+  "certifications": [{"name": "AWS Certified Solutions Architect - Associate", "issuer": "Amazon Web Services", "year": 2023}],
+  "projects": [{"name": "Infra as code", "description": "Terraform modules for AWS", "skills": ["terraform", "aws"], "url": null}],
+  "languages": [{"language": "English", "level": "native"}, {"language": "Spanish", "level": "professional"}],
+  "sections": {"summary": "Cloud engineer building on AWS.", "experience": "Initech, Cloud Engineer, 2022-present", "skills": "AWS, Terraform, Python"},
+  "file": {"filename": "person_two.pdf", "size_bytes": 48211, "sha256": "0000000000000000000000000000000000000000000000000000000000000000"},
+  "embedding": [0.1, 0.2, 0.3],
+  "created_at": "2026-12-19T00:00:00Z",
+  "updated_at": "2026-12-19T00:00:00Z"
+}
