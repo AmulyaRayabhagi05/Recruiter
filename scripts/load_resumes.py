@@ -9,7 +9,8 @@ same bytes) are skipped. Subfolders are included.
 
 Reuses IngestService (checks, dedupe, storage, queue) and IngestWorker (extraction,
 embedding) rather than a separate fast path, so a loaded resume and an uploaded one are
-built exactly the same way. The extractor and embedder come from .env as in the app.
+built exactly the same way. The extractor and embedder come from .env as in the app;
+skills are mapped through the knowledge base (run `python -m scripts.import_kb` first).
 """
 
 import argparse
@@ -28,7 +29,9 @@ from app.interfaces.ingest_job_repository import IngestJobRepository
 from app.repositories.indexes import ensure_indexes
 from app.repositories.ingest_job_repository import MongoIngestJobRepository
 from app.repositories.resume_repository import MongoResumeRepository
+from app.repositories.skill_repository import MongoKbCandidateRepository, MongoSkillRepository
 from app.services.ingest_service import IngestService, Upload
+from app.services.kb_service import KbService
 from app.workers.ingest_worker import IngestWorker
 from scripts.db_target import add_target_args, open_db
 
@@ -99,9 +102,9 @@ async def load(args: argparse.Namespace) -> Counter[str]:
         logger.info("load.queued", extra=dict(counts))
         if not args.queue_only:
             logger.info("load.processing", extra={"extractor": settings.extractor.value})
-            worker = IngestWorker(
-                jobs, resumes, files, build_extractor(settings), build_embedder(settings)
-            )
+            kb = KbService(MongoSkillRepository(db), MongoKbCandidateRepository(db), resumes)
+            extractor, embedder = build_extractor(settings), build_embedder(settings)
+            worker = IngestWorker(jobs, resumes, files, extractor, embedder, kb)
             await drain(worker, jobs, WORKER_IDLE_POLL_SECONDS)
             counts.update(await outcomes(jobs, job_ids))
         seconds = round(time.perf_counter() - start)

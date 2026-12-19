@@ -4,7 +4,7 @@ import argparse
 
 import pytest
 
-from app.services.starter_skills import categories_for
+from app.services.kb_core import tags_for
 from scripts.db_target import is_cloud, open_db
 from scripts.synthetic_resumes import generate
 
@@ -18,7 +18,7 @@ def test_generated_resumes_are_consistent() -> None:
     resumes = generate(200)
     assert len({r.external_id for r in resumes}) == 200
     for r in resumes:
-        assert r.skill_categories == categories_for(r.skills)
+        assert (r.skill_ancestors, r.skill_categories) == tags_for(r.skills)
         assert r.jobs[0].end is None  # current job first
         assert r.years_experience is not None and r.years_experience > 0
 
