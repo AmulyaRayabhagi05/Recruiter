@@ -2,15 +2,19 @@
 that switches on Settings kinds, so adding a provider touches one file."""
 
 from app.adapters.fastembed_embedder import FastEmbedEmbedder
+from app.adapters.groq_client import GroqChat
 from app.adapters.groq_extractor import GroqExtractor
+from app.adapters.groq_skill_proposer import GroqSkillProposer
 from app.adapters.hash_embedder import HashEmbedder
 from app.adapters.heuristic_extractor import HeuristicExtractor
 from app.adapters.local_file_store import LocalFileStore
+from app.adapters.null_skill_proposer import NullSkillProposer
 from app.adapters.r2_file_store import R2FileStore
 from app.core.config import EmbedderKind, ExtractorKind, FileStoreKind, Settings
 from app.interfaces.embedder import Embedder
 from app.interfaces.extractor import Extractor
 from app.interfaces.file_store import FileStore
+from app.interfaces.skill_proposer import SkillProposer
 
 
 def _secret(value: object) -> str:
@@ -29,10 +33,21 @@ def build_file_store(s: Settings) -> FileStore:
     return LocalFileStore(s.file_store_dir)
 
 
+def _groq(s: Settings) -> GroqChat:
+    return GroqChat(_secret(s.groq_api_key), s.groq_model, s.llm_min_interval_seconds)
+
+
 def build_extractor(s: Settings) -> Extractor:
     if s.extractor is ExtractorKind.GROQ:
-        return GroqExtractor(_secret(s.groq_api_key), s.groq_model, s.llm_min_interval_seconds)
+        return GroqExtractor(_groq(s))
     return HeuristicExtractor()
+
+
+def build_skill_proposer(s: Settings) -> SkillProposer:
+    # Follows EXTRACTOR: the same LLM (or none, offline) does both jobs.
+    if s.extractor is ExtractorKind.GROQ:
+        return GroqSkillProposer(_groq(s))
+    return NullSkillProposer()
 
 
 def build_embedder(s: Settings) -> Embedder:
