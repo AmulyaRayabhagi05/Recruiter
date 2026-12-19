@@ -1,0 +1,50 @@
+# Deploy to a Hugging Face Space (Docker). Manual only: nothing deploys until someone
+# runs this from the Actions tab. staging deploys the `staging` branch, production
+# deploys `main`.
+#
+# One-time setup (repo Settings -> Secrets and variables -> Actions):
+#   secret   HF_TOKEN             Hugging Face write token
+#   variable HF_SPACE_STAGING     e.g. <hf-user>/recruiter-staging   (private Space)
+#   variable HF_SPACE_PRODUCTION  e.g. <hf-user>/recruiter
+# App config (MONGODB_URI, APP_ENV, ...) is set as Space secrets on Hugging Face,
+# never in this repo.
+name: deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Where to deploy
+        type: choice
+        options: [staging, production]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    steps:
+      - name: Only deploy the branch that belongs to the environment
+        run: |
+          expected=${{ inputs.environment == 'production' && 'main' || 'staging' }}
+          if [ "${GITHUB_REF_NAME}" != "$expected" ]; then
+            echo "::error::${{ inputs.environment }} deploys only from '$expected' (got '${GITHUB_REF_NAME}')"
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+      - name: Push the image sources to the Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          SPACE: ${{ inputs.environment == 'production' && vars.HF_SPACE_PRODUCTION || vars.HF_SPACE_STAGING }}
+        run: |
+          set -euo pipefail
+          out=$(mktemp -d)
+          cp -r Dockerfile .dockerignore pyproject.toml app "$out"/
+          # HF reads Space settings from README front matter.
+          printf -- '---\ntitle: Recruiter\nsdk: docker\napp_port: 7860\n---\nDeployed from %s@%s\n' \
+            "$GITHUB_REPOSITORY" "$GITHUB_SHA" > "$out/README.md"
+          cd "$out"
+          git init -q -b main
+          git add -A
+          git -c user.name=deploy-bot -c user.email=deploy@users.noreply.github.com \
+            commit -qm "deploy ${GITHUB_SHA::7} to ${{ inputs.environment }}"
+          git push -q --force "https://user:${HF_TOKEN}@huggingface.co/spaces/${SPACE}" main
