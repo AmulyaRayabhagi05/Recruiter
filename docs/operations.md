@@ -54,6 +54,21 @@ A job's `error_code` (also on `GET /api/v1/ingest-jobs/{id}`):
 
 Contact details (email, phone, links) are never logged.
 
+## Knowledge base
+| `msg` | Level | Meaning |
+|---|---|---|
+| `kb.built`, `kb.replaced`, `kb.synonyms_written` | INFO | `import_kb` built and stored the KB (counts) |
+| `kb.conflict` | WARNING | Two import entries claimed the same word and were kept apart. Expected a few times per O\*NET import; read them if the count jumps |
+| `kb.tagged` | INFO | A resume was tagged at ingest (counts of mapped and unmapped skills, never the text) |
+| `kb.accepted` | INFO | A term became a skill (`source`: `auto` or `reviewed`) and `retagged` resumes were updated |
+| `kb.proposed` | INFO | One `propose_kb` run: how many were auto-accepted, rejected, left pending |
+| `kb.bad_proposal` | WARNING | The LLM returned one unusable item; the rest were kept |
+| `kb.retag_done` | INFO | Re-tag finished (resumes changed) |
+| `llm.completed` / `llm.http_error` | INFO / WARNING | One Groq call and its latency / a failed call (becomes `upstream_error`) |
+
+Review queue: `GET /api/v1/kb/candidates?status=pending`. A term the LLM was not sure about waits
+there until someone accepts or rejects it.
+
 ## Tracing one request
 Every response carries an `X-Request-ID` header, and every error body includes `request_id`.
 Search the logs for that id to see everything that request did. Callers may send their own

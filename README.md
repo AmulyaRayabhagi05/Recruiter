@@ -61,7 +61,7 @@ Full design, diagrams, trade-offs and requirements: **[docs/architecture.md](doc
 | Core | Config (env only), JSON logging, error handling (problem+json), request-id middleware | `app/core/` |
 | API | Thin FastAPI routers, versioned under `/api/v1` | `app/api/v1/` |
 | Ingest service + worker | Upload checks, PDF storage, job queue, extraction, embedding | `app/services/ingest_service.py`, `app/workers/` |
-| Knowledge base | Skills, aliases and parents (AWS → Cloud → Infrastructure). Generates search synonyms | `app/services/kb_service.py` |
+| Knowledge base | Skills, aliases and parents (AWS → Cloud), from a curated core + O\*NET. Tags resumes at ingest, counts unknown terms, grows via LLM proposals. Generates search synonyms | `app/services/kb_*.py`, `app/kb/tech_core.toml` |
 | Resume service (ID search) | Get by id or external id, newest-first keyset paging | `app/services/resume_service.py` |
 | Search service | Keyword, NLP (hybrid) search + filters | `app/services/search_service.py` |
 | Repositories | The only code that talks to MongoDB | `app/repositories/` |
@@ -98,10 +98,18 @@ Full design, diagrams, trade-offs and requirements: **[docs/architecture.md](doc
 | GET | `/api/v1/resumes/{id}/file` | The original PDF |
 | GET | `/api/v1/resumes/by-external-id/{external_id}` | One resume by your own reference |
 | GET | `/api/v1/resumes?limit=20&cursor=…` | Newest first. `limit` ≤ 100. Follow `next_cursor` for the next page |
+| GET | `/api/v1/kb/resolve?term=k8s` | The skill a word means (with aliases, parents, ancestors), 404 if unknown |
+| GET | `/api/v1/kb/skills/{id}` | One skill. A deprecated id resolves to its replacement |
+| GET | `/api/v1/kb/candidates?status=pending` | Unknown terms waiting for review, most seen first |
+| POST | `/api/v1/kb/candidates/{term}/accept` | Add the term as a skill (optional body: `name`, `parents`, `aliases`) and re-tag affected resumes |
+| POST | `/api/v1/kb/candidates/{term}/reject` | Not a skill; stop proposing it |
 | GET | `/api/v1/health` | Liveness |
 | GET | `/api/v1/health/ready` | 200 when MongoDB answers, 502 otherwise |
 
-Upload routes need the `X-API-Key` header when `API_KEY` is set (always in staging and production).
+Search with result snippets (the matched lines, or the full resume via the id route) arrives in
+Phase 6 (keyword + filters) and Phase 7 (NLP + similar).
+
+Upload and KB-review routes need the `X-API-Key` header when `API_KEY` is set (always in staging and production).
 Errors are always `application/problem+json` with a stable `code`. Full docs at `/docs` when running.
 
 ```bash
@@ -143,6 +151,17 @@ It runs the same pipeline as uploads, with the extractor set in `.env`. With Gro
 2 s per resume (paced for the free tier), so a large set takes hours and may hit Groq's daily
 limit. Rerun the command to continue where it stopped. `EXTRACTOR=heuristic` is instant but less complete.
 
+### Knowledge base
+```bash
+python -m scripts.import_kb --retag                 # curated core + O*NET 31.1 (downloaded), re-tag every resume
+python -m scripts.import_kb --core-only             # offline: curated core only
+python -m scripts.propose_kb --limit 100            # LLM proposals for the most-seen unknown terms
+```
+Importing again is safe: learned skills (accepted or auto) are kept, and ids are never deleted, only
+deprecated. To add or fix a skill or category, edit [`app/kb/tech_core.toml`](app/kb/tech_core.toml)
+and re-import. `propose_kb` also runs weekly in GitHub Actions once the `KB_PROPOSE_ENABLED` variable
+is set. Details and choices are in [decision 005](docs/decisions/005-knowledge-base.md).
+
 ### Sample data and indexes
 ```bash
 docker compose up -d mongo                                   # local Atlas
@@ -179,6 +198,13 @@ Environment variables only. The full list is in [`.env.example`](.env.example).
 ### Deploy
 Manual only: GitHub → **Actions → deploy → Run workflow** (staging from `staging`, production from `main`).
 The one-time setup is in [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml).
+
+## Data sources
+
+This product includes information from the [O\*NET 31.1 Database](https://www.onetcenter.org/database.html)
+by the U.S. Department of Labor, Employment and Training Administration (USDOL/ETA), used under the
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) licence. USDOL/ETA has not approved,
+endorsed or tested these modifications.
 
 ## UI / UX
 
