@@ -130,6 +130,19 @@ cp .env.example .env               # fill in MONGODB_URI
 uvicorn app.main:app --reload      # http://localhost:8000/docs
 ```
 
+### Load the resume set (main way resumes get in)
+The resumes are a preloaded set: a folder of PDFs. Each file name becomes the resume's unique id
+(`10554236.pdf` → `10554236`). Subfolders are included, and reloading the folder skips anything
+already loaded.
+```bash
+docker compose up -d mongo
+python -m scripts.load_resumes --dir path/to/resumes --uri "mongodb://localhost:27017/?directConnection=true"
+python -m scripts.load_resumes --dir path/to/resumes --queue-only   # only queue; the running app processes
+```
+It runs the same pipeline as uploads, with the extractor set in `.env`. With Groq that's about
+2 s per resume (paced for the free tier), so a large set takes hours and may hit Groq's daily
+limit. Rerun the command to continue where it stopped. `EXTRACTOR=heuristic` is instant but less complete.
+
 ### Sample data and indexes
 ```bash
 docker compose up -d mongo                                   # local Atlas

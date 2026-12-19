@@ -26,6 +26,13 @@ worker (asyncio task in the API container) ◄───────── claim 
 `app/core/limits.py`: 10 MB per file, 50 files per bulk request, 10 PDF pages, 20k characters to the
 LLM, 200-character filenames, 3 attempts, 300 s job lock.
 
+## Preloaded set
+The task-giver confirmed the resumes are a **preloaded set loaded by a script**, and the upload API is
+secondary. `scripts/load_resumes.py` feeds a folder of PDFs through the same `IngestService` and
+`IngestWorker` (not a separate fast path), so a loaded resume and an uploaded one are built identically.
+The **file name is the resume's unique id** (`external_id`), which makes reloading safe: same id or
+same bytes means "already loaded".
+
 ## Consequences
 - An upload returns in milliseconds; the resume appears once the worker finishes. Poll `GET /ingest-jobs/{id}`.
 - Resume documents moved to `schema_version` 2 (contact, certifications, projects, languages, sections,
