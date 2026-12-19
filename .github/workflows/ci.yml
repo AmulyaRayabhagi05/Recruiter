@@ -1,0 +1,38 @@
+# The metrics gate on every PR and every push to a working branch.
+# A PR into mock / staging / main cannot be merged while this is red.
+name: ci
+
+on:
+  pull_request:
+    branches: [mock, staging, main]
+  push:
+    branches: ["feature/**", mock, staging, main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    env:
+      APP_ENV: mock
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e ".[dev]"
+      - run: python -m scripts.check
+
+  docker:
+    # Proves the image still builds and serves /health; nothing is pushed anywhere.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t recruiter:ci .
+      - run: |
+          docker run -d --name api -p 7860:7860 -e APP_ENV=mock recruiter:ci
+          for i in $(seq 1 20); do curl -fs localhost:7860/api/v1/health && exit 0; sleep 1; done
+          docker logs api; exit 1

@@ -23,3 +23,5 @@ data/local/
 .idea/
 .vscode/
 .DS_Store
+coverage.json
+.claude/settings.local.json

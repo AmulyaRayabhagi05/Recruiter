@@ -8,7 +8,7 @@ Search about 11k PDF resumes three ways:
 
 Every search can be narrowed with filters (skills, category, years of experience, company, title, location, education, date).
 
-> **Status:** Phase 1 (architecture). The code arrives phase by phase. See [docs/devlog.md](docs/devlog.md).
+> **Status:** Phase 2 (foundation: app skeleton, quality gate, Docker, CI). The code arrives phase by phase. See [docs/devlog.md](docs/devlog.md).
 
 ---
 
@@ -56,6 +56,7 @@ Full design, diagrams, trade-offs and requirements: **[docs/architecture.md](doc
 
 | Component | What it does | Code |
 |---|---|---|
+| Core | Config (env only), JSON logging, error handling (problem+json), request-id middleware | `app/core/` |
 | API | Thin FastAPI routers, versioned under `/api/v1` | `app/api/v1/` |
 | Ingest service + worker | Upload checks, PDF storage, job queue, extraction, embedding | `app/services/ingest_service.py`, `app/workers/` |
 | Knowledge base | Skills, aliases and parents (AWS → Cloud → Infrastructure). Generates search synonyms | `app/services/kb_service.py` |
@@ -83,13 +84,46 @@ Full design, diagrams, trade-offs and requirements: **[docs/architecture.md](doc
 
 ## How to run
 
-*(Available from Phase 2.)* It will be:
+**Requirements:** Docker Desktop. For development without Docker: Python 3.12.
 
+### With Docker (API + local Atlas, no cloud account needed)
 ```bash
-cp .env.example .env          # fill in your MongoDB URI
-docker compose up             # API + local Atlas (search + vector) in Docker
-# open http://localhost:8000/docs
+docker compose up --build
+# API docs:  http://localhost:8000/docs
+# Health:    http://localhost:8000/api/v1/health
 ```
+Compose points the API at the local Atlas container, never at the cloud cluster.
+
+### Without Docker (development)
+```bash
+python -m venv .venv
+.venv\Scripts\activate            # Windows  (macOS/Linux: source .venv/bin/activate)
+pip install -e ".[dev]"
+cp .env.example .env               # fill in MONGODB_URI
+uvicorn app.main:app --reload      # http://localhost:8000/docs
+```
+
+### Tests and the quality gate
+```bash
+python -m scripts.check            # lint, format, types, tests + coverage, complexity, duplication
+python -m pytest                   # tests only
+python -m scripts.export_openapi   # refresh the API contract snapshot after an additive change
+```
+CI runs `python -m scripts.check` on every PR. See [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+
+### Configuration
+Environment variables only. The full list is in [`.env.example`](.env.example).
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `APP_ENV` | `local` | `local` · `mock` · `staging` · `production` |
+| `LOG_LEVEL` | `INFO` | log level |
+| `MONGODB_URI` | local Atlas | connection string (secret) |
+| `MONGODB_DB` | `recruiter` | database name |
+
+### Deploy
+Manual only: GitHub → **Actions → deploy → Run workflow** (staging from `staging`, production from `main`).
+The one-time setup is in [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml).
 
 ## UI / UX
 
@@ -98,4 +132,7 @@ Screenshots and short walkthrough recordings are added in the UI phase (`docs/me
 ## Docs
 
 - [Architecture](docs/architecture.md)
+- [Operations: logs, health, errors](docs/operations.md)
+- [Decisions](docs/decisions/)
+- [Coding guide (for contributors and Claude)](.claude/skills/portal-coding/SKILL.md)
 - [Dev log](docs/devlog.md)
