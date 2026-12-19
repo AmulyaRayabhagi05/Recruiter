@@ -10,7 +10,7 @@ import logging
 from pymongo import ASCENDING, DESCENDING, IndexModel
 from pymongo.asynchronous.database import AsyncDatabase
 
-from app.repositories.mongo import INGEST_JOBS, RESUMES, Document
+from app.repositories.mongo import INGEST_JOBS, KB_CANDIDATES, RESUMES, SKILLS, Document
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +27,9 @@ RESUME_INDEXES = [
     # GET /resumes (newest first, keyset pagination). _id is the tie-breaker so
     # resumes with the same updated_at still page in a stable order.
     IndexModel([("updated_at", DESCENDING), ("_id", DESCENDING)], name="ix_resume_updated"),
+    # KB re-tag: "resumes with skill X" and "resumes with unknown term T".
+    IndexModel([("skills", ASCENDING)], name="ix_resume_skills"),
+    IndexModel([("unmapped_skills", ASCENDING)], name="ix_resume_unmapped"),
 ]
 
 INGEST_JOB_INDEXES = [
@@ -37,7 +40,29 @@ INGEST_JOB_INDEXES = [
     IndexModel([("sha256", ASCENDING)], name="ix_job_sha"),
 ]
 
-INDEXES = {RESUMES: RESUME_INDEXES, INGEST_JOBS: INGEST_JOB_INDEXES}
+SKILL_INDEXES = [
+    # Term -> skill lookup at ingest. Unique so a term can never mean two skills.
+    # Partial because deprecated skills hold no terms, and unique indexes treat every
+    # empty array as the same key.
+    IndexModel(
+        [("terms", ASCENDING)],
+        name="ix_skill_terms",
+        unique=True,
+        partialFilterExpression={"terms": {"$type": "string"}},
+    ),
+]
+
+KB_CANDIDATE_INDEXES = [
+    # Review queue and the proposal job: one status, most-seen first.
+    IndexModel([("status", ASCENDING), ("count", DESCENDING)], name="ix_candidate_status"),
+]
+
+INDEXES = {
+    RESUMES: RESUME_INDEXES,
+    INGEST_JOBS: INGEST_JOB_INDEXES,
+    SKILLS: SKILL_INDEXES,
+    KB_CANDIDATES: KB_CANDIDATE_INDEXES,
+}
 
 
 async def ensure_indexes(db: AsyncDatabase[Document]) -> list[str]:
