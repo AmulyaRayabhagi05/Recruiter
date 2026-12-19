@@ -1,5 +1,5 @@
 # One image for every environment (mock / staging / production): behaviour is set by
-# env vars only. Slim base, no PyTorch: embeddings will use ONNX (fastembed) when added.
+# env vars only. Slim base, no PyTorch: embeddings use ONNX (fastembed).
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -18,6 +18,9 @@ RUN python -c "import tomllib; print('\n'.join(tomllib.load(open('pyproject.toml
     && pip install -r requirements.txt
 
 COPY app ./app
+# Writable data dir for the local file store (FILE_STORE=local); the rest of the app stays
+# read-only to the runtime user.
+RUN mkdir -p data && chown appuser:appuser data
 USER appuser
 
 EXPOSE 7860

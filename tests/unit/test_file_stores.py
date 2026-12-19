@@ -23,6 +23,17 @@ async def test_local_missing_is_not_found(tmp_path: Path) -> None:
         await LocalFileStore(str(tmp_path)).get("resumes/none.pdf")
 
 
+async def test_local_disk_errors_are_upstream(tmp_path: Path) -> None:
+    blocker = tmp_path / "resumes"
+    blocker.write_bytes(b"a file where the folder should be")
+    store = LocalFileStore(str(tmp_path))
+    with pytest.raises(UpstreamError, match="write"):
+        await store.put("resumes/a.pdf", b"x", "application/pdf")
+    (tmp_path / "other" / "dir.pdf").mkdir(parents=True)
+    with pytest.raises(UpstreamError, match="read"):
+        await store.get("other/dir.pdf")
+
+
 @pytest.mark.parametrize("key", ["../x.pdf", "resumes/../../x", "/etc/passwd", "a\\b", ""])
 async def test_local_rejects_unsafe_keys(tmp_path: Path, key: str) -> None:
     with pytest.raises(ValueError, match="unsafe"):
