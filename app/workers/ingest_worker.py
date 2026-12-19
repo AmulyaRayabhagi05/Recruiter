@@ -4,7 +4,7 @@ Runs as an asyncio task inside the API container (vs a separate worker service):
 free hosting gives one container, and the queue lives in Mongo, so a second worker
 could be started later with no code change (claiming is atomic).
 
-Per job: PDF -> text -> contact (rules) -> redact -> sections -> fields (extractor)
+Per job: PDF -> text -> contact (rules) -> redact -> sections -> fields (extractor) -> KB tags
 -> embedding -> one insert. Failures are sorted into "retry later" (an outside
 service hiccup) and "failed for good" (a bad file), each with a stable error code.
 """
@@ -24,6 +24,7 @@ from app.interfaces.resume_repository import ResumeRepository
 from app.models.ingest_job import IngestJob
 from app.models.resume import NewResume, ResumeFile
 from app.services.ingest_service import pdf_key
+from app.services.kb_service import KbService
 from app.services.pdf_text import extract_text
 from app.services.resume_parser import find_contact, redact_contact, split_sections
 from app.services.resume_text import embedding_text
@@ -39,12 +40,14 @@ class IngestWorker:
         files: FileStore,
         extractor: Extractor,
         embedder: Embedder,
+        kb: KbService,
     ) -> None:
         self._jobs = jobs
         self._resumes = resumes
         self._files = files
         self._extractor = extractor
         self._embedder = embedder
+        self._kb = kb
 
     async def run_forever(self, stop: asyncio.Event) -> None:
         """Process jobs until `stop` is set, sleeping briefly when the queue is empty."""
@@ -115,7 +118,7 @@ class IngestWorker:
         contact = find_contact(text)
         redacted = redact_contact(text)[:MAX_LLM_INPUT_CHARS]
         sections = split_sections(redacted)
-        resume = await self._extractor.extract(redacted, sections)
+        resume = await self._kb.tag(await self._extractor.extract(redacted, sections))
         resume.contact = contact
         resume.sections = sections
         return resume

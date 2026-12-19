@@ -14,8 +14,8 @@ async def test_extracts_every_section_from_sample() -> None:
     text = redact_contact(SAMPLE_TEXT)
     r = await HeuristicExtractor().extract(text, split_sections(text))
     assert (r.name, r.headline, r.location) == ("Jane Doe", "Senior Backend Engineer", "Dallas, TX")
-    assert r.skills == ["python", "aws", "docker", "kubernetes", "postgresql"]
-    assert r.skill_categories == ["cloud", "database", "devops", "programming"]
+    # Terms as listed; the knowledge base maps them to ids (and categories) afterwards.
+    assert r.skills == ["Python", "AWS", "Docker", "k8s", "Postgres"]
     assert [(j.company, j.start, j.end) for j in r.jobs] == [
         ("Acme Corp", date(2021, 3, 1), None),
         ("Initech", date(2018, 6, 1), date(2021, 2, 1)),
@@ -33,6 +33,12 @@ async def test_extracts_every_section_from_sample() -> None:
         ("Spanish", "professional"),
     ]
     assert r.contact is None  # contact is the caller's job, not the extractor's
+
+
+async def test_without_a_skills_section_known_skills_are_found_in_text() -> None:
+    text = "Jane\nBuilt services in Golang on K8s."
+    r = await HeuristicExtractor().extract(text, split_sections(text))
+    assert r.skills == ["go", "kubernetes"]
 
 
 async def test_empty_text_still_gives_a_resume() -> None:

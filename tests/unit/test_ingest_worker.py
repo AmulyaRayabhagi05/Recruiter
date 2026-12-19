@@ -10,10 +10,12 @@ from app.core.limits import JOB_MAX_ATTEMPTS
 from app.models.ingest_job import IngestJob, JobStatus
 from app.models.resume import NewResume, ResumeSections
 from app.services.ingest_service import IngestService, Upload
+from app.services.kb_service import KbService
 from app.workers.ingest_worker import IngestWorker
 from tests.fakes.fake_file_store import FakeFileStore
 from tests.fakes.fake_ingest_job_repository import FakeIngestJobRepository
 from tests.fakes.fake_resume_repository import FakeResumeRepository, new_resume
+from tests.fakes.fake_skill_repository import FakeKbCandidateRepository, FakeSkillRepository
 from tests.fakes.pdf_builder import build_pdf
 from tests.fakes.sample_resume import SAMPLE_TEXT
 
@@ -56,7 +58,8 @@ def _worker(
     files: FakeFileStore,
     extractor: object,
 ) -> IngestWorker:
-    return IngestWorker(jobs, resumes, files, extractor, HashEmbedder(8))  # type: ignore[arg-type]
+    kb = KbService(FakeSkillRepository(), FakeKbCandidateRepository(), resumes)
+    return IngestWorker(jobs, resumes, files, extractor, HashEmbedder(8), kb)  # type: ignore[arg-type]
 
 
 async def _queue(
@@ -86,7 +89,8 @@ async def test_queued_pdf_becomes_a_stored_resume(
     assert r.contact is not None and r.contact.email == "jane.doe@example.com"
     assert r.file is not None and r.file.sha256 == job.sha256
     assert r.sections is not None and r.sections.skills == "Python, AWS, Docker, k8s, Postgres"
-    assert "aws" in r.skills
+    assert r.skills == ["python", "aws", "docker", "kubernetes", "postgresql", "fastapi", "mongodb"]
+    assert "cloud" in r.skill_categories and "devops" in r.skill_ancestors
     assert len(resumes.embeddings[done.resume_id]) == 8
 
 
