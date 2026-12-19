@@ -40,3 +40,7 @@ One dated line per step. Newest at the bottom.
 - 2026-12-19: Gate PASS: 198 tests, 99.5% coverage, incl. end-to-end upload → worker → resume against local Atlas and explain checks on the claim and dedupe queries.
 - 2026-12-19: Groq connected locally (key only in `.env`). `llama-3.1-8b-instant` was retired, so the default is now `openai/gpt-oss-20b`. LLM skill aliases are normalised and years are computed from job dates. Tests are pinned to the offline providers.
 - 2026-12-19: Task-giver answers: recruiters search; ids are unique; show a snippet or the full resume; resumes are a preloaded set loaded by a script. Added `scripts/load_resumes.py` (folder of PDFs, id = file name, safe to rerun, summary of done/failed). Live run with Groq: 5 synthetic PDFs in 9 s (~1.8 s each). Gate PASS, 207 tests.
+
+## Phase 5: Knowledge base (`feature/5-knowledge-base`)
+
+- 2026-12-19: Phase 4 approved. PR #4 merged into `mock`. Branched `feature/5-knowledge-base`. Starting with the KB checkpoint questions before any code.
