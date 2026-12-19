@@ -15,8 +15,13 @@ Every line has `ts`, `level`, `logger`, `msg`, `request_id`. Request lines (`msg
 `method`, `route`, `status`, `latency_ms`.
 
 ## Is it up?
-`GET /api/v1/health` returns `{"status": "ok", "version": "...", "env": "..."}`. The Docker
-`HEALTHCHECK` calls the same endpoint.
+- `GET /api/v1/health` returns `{"status": "ok", "version": "...", "env": "..."}` when the process is up.
+  The Docker `HEALTHCHECK` uses this one.
+- `GET /api/v1/health/ready` returns 200 `{"status": "ready"}` when MongoDB answers a ping, and 502 when it
+  doesn't. On the free tier, Atlas can take a few seconds to answer after idling.
+- At startup the app creates any missing indexes. If MongoDB is unreachable it still starts and logs
+  `indexes.ensure_failed` at ERROR. Fix the connection, then restart or run
+  `python -m scripts.create_indexes --allow-cloud`.
 
 ## Has something gone wrong?
 1. Filter for **`level = ERROR`**. Anything there needs a human:

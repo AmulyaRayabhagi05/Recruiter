@@ -8,7 +8,7 @@ Search about 11k PDF resumes three ways:
 
 Every search can be narrowed with filters (skills, category, years of experience, company, title, location, education, date).
 
-> **Status:** Phase 2 (foundation: app skeleton, quality gate, Docker, CI). The code arrives phase by phase. See [docs/devlog.md](docs/devlog.md).
+> **Status:** Phase 3 (resume storage, ID search, indexes). Keyword and NLP search come in later phases. The code arrives phase by phase. See [docs/devlog.md](docs/devlog.md).
 
 ---
 
@@ -60,9 +60,11 @@ Full design, diagrams, trade-offs and requirements: **[docs/architecture.md](doc
 | API | Thin FastAPI routers, versioned under `/api/v1` | `app/api/v1/` |
 | Ingest service + worker | Upload checks, PDF storage, job queue, extraction, embedding | `app/services/ingest_service.py`, `app/workers/` |
 | Knowledge base | Skills, aliases and parents (AWS → Cloud → Infrastructure). Generates search synonyms | `app/services/kb_service.py` |
-| Search service | ID, keyword, NLP (hybrid) search + filters | `app/services/search_service.py` |
+| Resume service (ID search) | Get by id or external id, newest-first keyset paging | `app/services/resume_service.py` |
+| Search service | Keyword, NLP (hybrid) search + filters | `app/services/search_service.py` |
 | Repositories | The only code that talks to MongoDB | `app/repositories/` |
-| Indexes | B-tree, Atlas Search and Vector index definitions | `scripts/create_indexes.py` |
+| Indexes | Every index, defined once, created at startup | `app/repositories/indexes.py` |
+| Limits | Every cap (page size, id length, DB timeout) | `app/core/limits.py` |
 
 *(Paths are filled in as each phase lands.)*
 
@@ -81,6 +83,18 @@ Full design, diagrams, trade-offs and requirements: **[docs/architecture.md](doc
 ## Branches
 
 `feature/*` → `mock` (everything outside faked) → `staging` (real services) → `main` (production).
+
+## API (so far)
+
+| Method | Path | What |
+|---|---|---|
+| GET | `/api/v1/resumes/{id}` | One resume by id (24-char hex). 404 if missing, 422 if malformed |
+| GET | `/api/v1/resumes/by-external-id/{external_id}` | One resume by your own reference |
+| GET | `/api/v1/resumes?limit=20&cursor=…` | Newest first. `limit` ≤ 100. Follow `next_cursor` for the next page |
+| GET | `/api/v1/health` | Liveness |
+| GET | `/api/v1/health/ready` | 200 when MongoDB answers, 502 otherwise |
+
+Errors are always `application/problem+json` with a stable `code`. Full docs at `/docs` when running.
 
 ## How to run
 
@@ -103,8 +117,18 @@ cp .env.example .env               # fill in MONGODB_URI
 uvicorn app.main:app --reload      # http://localhost:8000/docs
 ```
 
+### Sample data and indexes
+```bash
+docker compose up -d mongo                                   # local Atlas
+python -m scripts.seed_resumes --count 11000 --uri "mongodb://localhost:27017/?directConnection=true"
+python -m scripts.index_benchmark                            # with vs without each index -> docs/indexing.md
+python -m scripts.create_indexes                             # (the app also does this at startup)
+```
+Scripts refuse an Atlas cloud URI unless you pass `--allow-cloud`. The benchmark never runs against the cloud.
+
 ### Tests and the quality gate
 ```bash
+docker compose up -d mongo         # integration tests need local Atlas
 python -m scripts.check            # lint, format, types, tests + coverage, complexity, duplication
 python -m pytest                   # tests only
 python -m scripts.export_openapi   # refresh the API contract snapshot after an additive change
@@ -132,6 +156,7 @@ Screenshots and short walkthrough recordings are added in the UI phase (`docs/me
 ## Docs
 
 - [Architecture](docs/architecture.md)
+- [Indexing: indexes, lessons, with-vs-without timings](docs/indexing.md)
 - [Operations: logs, health, errors](docs/operations.md)
 - [Decisions](docs/decisions/)
 - [Coding guide (for contributors and Claude)](.claude/skills/portal-coding/SKILL.md)
