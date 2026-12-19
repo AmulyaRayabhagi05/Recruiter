@@ -1,4 +1,4 @@
-"""ID lookup and paging over stored resumes."""
+"""ID lookup, paging and original-file download for stored resumes."""
 
 import base64
 import binascii
@@ -7,8 +7,10 @@ from datetime import datetime
 
 from app.core.errors import InputValidationError, NotFoundError
 from app.core.limits import MAX_PAGE_SIZE
+from app.interfaces.file_store import FileStore
 from app.interfaces.resume_repository import PageKey, ResumeRepository
-from app.models.resume import Resume, ResumePage
+from app.models.resume import Resume, ResumeFile, ResumePage
+from app.services.ingest_service import pdf_key
 
 logger = logging.getLogger(__name__)
 
@@ -16,8 +18,9 @@ _HEX = frozenset("0123456789abcdef")
 
 
 class ResumeService:
-    def __init__(self, repo: ResumeRepository) -> None:
+    def __init__(self, repo: ResumeRepository, files: FileStore) -> None:
         self._repo = repo
+        self._files = files
 
     async def get(self, resume_id: str) -> Resume:
         """Raises NotFoundError if no resume has this id."""
@@ -32,6 +35,14 @@ class ResumeService:
         if resume is None:
             raise NotFoundError("No resume with that external id")
         return resume
+
+    async def get_file(self, resume_id: str) -> tuple[ResumeFile, bytes]:
+        """The original PDF. Raises NotFoundError if the resume or its file is missing
+        (resumes loaded by the seed script have no file)."""
+        resume = await self.get(resume_id)
+        if resume.file is None:
+            raise NotFoundError("This resume has no uploaded file")
+        return resume.file, await self._files.get(pdf_key(resume.file.sha256))
 
     async def list_page(self, limit: int, cursor: str | None) -> ResumePage:
         """One page, newest first. Raises InputValidationError on a bad limit or cursor."""

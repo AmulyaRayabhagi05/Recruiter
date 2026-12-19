@@ -30,6 +30,30 @@ Every line has `ts`, `level`, `logger`, `msg`, `request_id`. Request lines (`msg
 2. `WARNING` means degraded but working.
 3. `INFO` is normal traffic. `app_error` at INFO is a client mistake (4xx), not an incident.
 
+## Uploads and the ingest worker
+The worker runs inside the API process (turn off with `WORKER_ENABLED=false`). Its log lines:
+
+| `msg` | Level | Meaning |
+|---|---|---|
+| `worker.started` / `worker.stopped` | INFO | Worker began / ended with the app |
+| `ingest.queued`, `ingest.duplicate` | INFO | Upload accepted / same file already uploaded |
+| `ingest.done` | INFO | Resume stored (`job_id`, `latency_ms`) |
+| `ingest.retry` | WARNING | An outside service failed; job retried in 30 s |
+| `ingest.failed` | WARNING (bad file) / ERROR (gave up) | Job ended without a resume. See `code` |
+| `worker.loop_error` | ERROR | The worker couldn't reach the database; it keeps trying |
+
+A job's `error_code` (also on `GET /api/v1/ingest-jobs/{id}`):
+
+| Code | Meaning | What to do |
+|---|---|---|
+| `unsupported_file` | Encrypted, unreadable, too many pages, or a scan with no text | Ask for a text PDF |
+| `upstream_error` | LLM or file storage failed 3 times | Check the Groq key and quota, or R2. Upload again |
+| `conflict` | The external id was taken while the job waited | Use another external id |
+| `too_many_attempts` | The worker died mid-job 3 times | Look for `unhandled_error` / restarts |
+| `internal_error` | A bug. Traceback logged with the `job_id` | Fix, then upload again |
+
+Contact details (email, phone, links) are never logged.
+
 ## Tracing one request
 Every response carries an `X-Request-ID` header, and every error body includes `request_id`.
 Search the logs for that id to see everything that request did. Callers may send their own

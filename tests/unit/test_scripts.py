@@ -4,8 +4,9 @@ import argparse
 
 import pytest
 
+from app.services.starter_skills import categories_for
 from scripts.db_target import is_cloud, open_db
-from scripts.synthetic_resumes import SKILLS, generate
+from scripts.synthetic_resumes import generate
 
 
 def test_generate_is_deterministic() -> None:
@@ -17,7 +18,7 @@ def test_generated_resumes_are_consistent() -> None:
     resumes = generate(200)
     assert len({r.external_id for r in resumes}) == 200
     for r in resumes:
-        assert r.skill_categories == sorted({c for s in r.skills for c in SKILLS[s]})
+        assert r.skill_categories == categories_for(r.skills)
         assert r.jobs[0].end is None  # current job first
         assert r.years_experience is not None and r.years_experience > 0
 

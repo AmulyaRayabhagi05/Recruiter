@@ -6,7 +6,9 @@ Search about 11k PDF resumes three ways:
 - **NLP / intent**: understands meaning, so a search for **cloud** also finds a resume that only says **AWS**.
 - **ID**: open a resume by ID, or find resumes **similar** to it.
 
-Every search can be narrowed with filters (skills, category, years of experience, company, title, location, education, date).
+Every search can be narrowed with filters (skills, category, years of experience, company, title, location, education, certifications, languages, date). Every result shows a **match %** with a breakdown (skill coverage, meaning, constraints) and highlights where it matched, and each resume lists **similar candidates**.
+
+**Bonus:** paste a **job description** to get candidates ranked by match %, with what's missing ("missing: Kubernetes"), and pick them into a shortlist.
 
 > **Status:** Phase 3 (resume storage, ID search, indexes). Keyword and NLP search come in later phases. The code arrives phase by phase. See [docs/devlog.md](docs/devlog.md).
 
@@ -64,7 +66,8 @@ Full design, diagrams, trade-offs and requirements: **[docs/architecture.md](doc
 | Search service | Keyword, NLP (hybrid) search + filters | `app/services/search_service.py` |
 | Repositories | The only code that talks to MongoDB | `app/repositories/` |
 | Indexes | Every index, defined once, created at startup | `app/repositories/indexes.py` |
-| Limits | Every cap (page size, id length, DB timeout) | `app/core/limits.py` |
+| Adapters | Outside services behind interfaces: file store (local / R2), extractor (rules / Groq LLM), embedder (hash / fastembed) | `app/adapters/`, `app/interfaces/` |
+| Limits | Every cap (page size, upload size, bulk count, retries) | `app/core/limits.py` |
 
 *(Paths are filled in as each phase lands.)*
 
@@ -88,13 +91,23 @@ Full design, diagrams, trade-offs and requirements: **[docs/architecture.md](doc
 
 | Method | Path | What |
 |---|---|---|
+| POST | `/api/v1/resumes` | Upload one PDF (`file`, optional `external_id`). 202 with a job; 200 if the same file was already uploaded. 413 over 10 MB, 415 not a PDF, 409 external id in use |
+| POST | `/api/v1/resumes/bulk` | Upload up to 50 PDFs (`files`). One bad file rejects the request |
+| GET | `/api/v1/ingest-jobs/{id}` | Job status: `queued` · `processing` · `done` (with `resume_id`) · `failed` (with `error_code`) |
 | GET | `/api/v1/resumes/{id}` | One resume by id (24-char hex). 404 if missing, 422 if malformed |
+| GET | `/api/v1/resumes/{id}/file` | The original PDF |
 | GET | `/api/v1/resumes/by-external-id/{external_id}` | One resume by your own reference |
 | GET | `/api/v1/resumes?limit=20&cursor=…` | Newest first. `limit` ≤ 100. Follow `next_cursor` for the next page |
 | GET | `/api/v1/health` | Liveness |
 | GET | `/api/v1/health/ready` | 200 when MongoDB answers, 502 otherwise |
 
+Upload routes need the `X-API-Key` header when `API_KEY` is set (always in staging and production).
 Errors are always `application/problem+json` with a stable `code`. Full docs at `/docs` when running.
+
+```bash
+curl -F "file=@cv.pdf" -F "external_id=HR-42" http://localhost:8000/api/v1/resumes
+curl http://localhost:8000/api/v1/ingest-jobs/<job id>      # until status is "done"
+```
 
 ## How to run
 
@@ -116,6 +129,19 @@ pip install -e ".[dev]"
 cp .env.example .env               # fill in MONGODB_URI
 uvicorn app.main:app --reload      # http://localhost:8000/docs
 ```
+
+### Load the resume set (main way resumes get in)
+The resumes are a preloaded set: a folder of PDFs. Each file name becomes the resume's unique id
+(`10554236.pdf` → `10554236`). Subfolders are included, and reloading the folder skips anything
+already loaded.
+```bash
+docker compose up -d mongo
+python -m scripts.load_resumes --dir path/to/resumes --uri "mongodb://localhost:27017/?directConnection=true"
+python -m scripts.load_resumes --dir path/to/resumes --queue-only   # only queue; the running app processes
+```
+It runs the same pipeline as uploads, with the extractor set in `.env`. With Groq that's about
+2 s per resume (paced for the free tier), so a large set takes hours and may hit Groq's daily
+limit. Rerun the command to continue where it stopped. `EXTRACTOR=heuristic` is instant but less complete.
 
 ### Sample data and indexes
 ```bash
@@ -144,6 +170,11 @@ Environment variables only. The full list is in [`.env.example`](.env.example).
 | `LOG_LEVEL` | `INFO` | log level |
 | `MONGODB_URI` | local Atlas | connection string (secret) |
 | `MONGODB_DB` | `recruiter` | database name |
+| `API_KEY` | unset | required as `X-API-Key` on uploads when set |
+| `FILE_STORE` | `local` | `local` (disk, `FILE_STORE_DIR`) or `r2` (+ `R2_*` settings) |
+| `EXTRACTOR` | `heuristic` | `heuristic` (rules, offline) or `groq` (+ `GROQ_API_KEY`) |
+| `EMBEDDER` | `hash` | `hash` (fake, offline) or `fastembed` (real, bge-small) |
+| `WORKER_ENABLED` | `true` | run the ingest worker in the API process |
 
 ### Deploy
 Manual only: GitHub → **Actions → deploy → Run workflow** (staging from `staging`, production from `main`).

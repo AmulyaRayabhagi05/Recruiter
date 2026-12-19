@@ -1,5 +1,6 @@
 """FastAPI app factory. Run with:  uvicorn app.main:app"""
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -7,25 +8,41 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from pymongo.errors import PyMongoError
 
-from app.api.v1 import health_router, resume_router
-from app.core.config import get_settings
+from app.adapters.factory import build_embedder, build_extractor, build_file_store
+from app.api.v1 import health_router, ingest_router, resume_router
+from app.core.config import Settings, get_settings
 from app.core.errors import register_error_handlers
 from app.core.logging import configure_logging
 from app.core.middleware import register_request_middleware
 from app.repositories.indexes import ensure_indexes
+from app.repositories.ingest_job_repository import MongoIngestJobRepository
 from app.repositories.mongo import create_client, get_database
+from app.repositories.resume_repository import MongoResumeRepository
+from app.workers.ingest_worker import IngestWorker
 
 API_V1_PREFIX = "/api/v1"
 
 logger = logging.getLogger(__name__)
 
 
+def _start_worker(app: FastAPI, settings: Settings, stop: asyncio.Event) -> asyncio.Task[None]:
+    worker = IngestWorker(
+        jobs=MongoIngestJobRepository(app.state.db),
+        resumes=MongoResumeRepository(app.state.db),
+        files=app.state.file_store,
+        extractor=build_extractor(settings),
+        embedder=build_embedder(settings),
+    )
+    return asyncio.create_task(worker.run_forever(stop), name="ingest-worker")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Open one Mongo client for the process and make sure indexes exist."""
+    """Open one Mongo client, make sure indexes exist, and run the ingest worker."""
     settings = get_settings()
     client = create_client(settings)
     app.state.db = get_database(client, settings.mongodb_db)
+    app.state.file_store = build_file_store(settings)
     try:
         await ensure_indexes(app.state.db)
     except PyMongoError:
@@ -33,9 +50,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # loop helps nobody. /health/ready reports the DB as down until it answers;
         # indexes are created on the next start or with `python -m scripts.create_indexes`.
         logger.exception("indexes.ensure_failed")
+    stop = asyncio.Event()
+    worker = _start_worker(app, settings, stop) if settings.worker_enabled else None
     try:
         yield
     finally:
+        stop.set()
+        if worker:
+            await worker  # finishes the job in hand (if any), then returns
         await client.close()
 
 
@@ -49,6 +71,7 @@ def create_app() -> FastAPI:
     register_error_handlers(app)
     app.include_router(health_router.router, prefix=API_V1_PREFIX)
     app.include_router(resume_router.router, prefix=API_V1_PREFIX)
+    app.include_router(ingest_router.router, prefix=API_V1_PREFIX)
 
     logger.info(
         "app.started", extra={"env": settings.app_env.value, "version": settings.app_version}

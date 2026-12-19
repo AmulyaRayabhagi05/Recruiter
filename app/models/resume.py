@@ -3,13 +3,16 @@
 Compatibility: within /api/v1 fields are only ever added, and new ones must be optional
 (tests/compat enforces this). The stored document carries `schema_version`; the
 repository upgrades old versions on read so this model only ever sees the current one.
+
+v1: identity, skills, jobs, education.
+v2: contact, certifications, projects, languages, raw section text, original file.
 """
 
 from datetime import date, datetime
 
 from pydantic import BaseModel, Field
 
-CURRENT_SCHEMA_VERSION = 1
+CURRENT_SCHEMA_VERSION = 2
 
 
 class Job(BaseModel):
@@ -26,6 +29,51 @@ class Education(BaseModel):
     year: int | None = None
 
 
+class Contact(BaseModel):
+    """PII: returned to API callers, but never logged, embedded or sent to the LLM."""
+
+    email: str | None = None
+    phone: str | None = None
+    links: list[str] = Field([], description="LinkedIn, GitHub, portfolio, ...")
+
+
+class Certification(BaseModel):
+    name: str
+    issuer: str | None = None
+    year: int | None = None
+
+
+class Project(BaseModel):
+    name: str
+    description: str | None = None
+    skills: list[str] = []
+    url: str | None = None
+
+
+class SpokenLanguage(BaseModel):
+    language: str
+    level: str | None = Field(None, description="e.g. native, fluent, professional, basic")
+
+
+class ResumeSections(BaseModel):
+    """Raw text of each section as it appeared in the PDF. Used for search highlights."""
+
+    summary: str | None = None
+    experience: str | None = None
+    education: str | None = None
+    skills: str | None = None
+    projects: str | None = None
+    certifications: str | None = None
+    languages: str | None = None
+    other: str | None = Field(None, description="Text under headings we don't recognise")
+
+
+class ResumeFile(BaseModel):
+    filename: str
+    size_bytes: int
+    sha256: str
+
+
 class NewResume(BaseModel):
     """A resume before it is stored (no id or timestamps yet)."""
 
@@ -39,6 +87,13 @@ class NewResume(BaseModel):
     skill_categories: list[str] = []
     jobs: list[Job] = []
     education: list[Education] = []
+    # v2
+    contact: Contact | None = None
+    certifications: list[Certification] = []
+    projects: list[Project] = []
+    languages: list[SpokenLanguage] = []
+    sections: ResumeSections | None = None
+    file: ResumeFile | None = Field(None, description="Original PDF, if uploaded")
 
 
 class Resume(NewResume):

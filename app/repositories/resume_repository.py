@@ -7,16 +7,38 @@ from datetime import UTC, datetime
 from bson import ObjectId
 from pymongo import DESCENDING
 from pymongo.asynchronous.database import AsyncDatabase
+from pymongo.errors import BulkWriteError
 
+from app.core.errors import ConflictError
 from app.interfaces.resume_repository import PageKey
 from app.models.resume import CURRENT_SCHEMA_VERSION, NewResume, Resume
 from app.repositories.mongo import RESUMES, Document
 
 logger = logging.getLogger(__name__)
 
+DUPLICATE_KEY = 11000
+
+
+def _v1_to_v2(doc: Document) -> Document:
+    """v2 added contact, certifications, projects, languages, sections and file."""
+    return {
+        "contact": None,
+        "certifications": [],
+        "projects": [],
+        "languages": [],
+        "sections": None,
+        "file": None,
+        **doc,
+    }
+
+
 # from_version -> function returning the document at from_version + 1.
-# Empty while v1 is the only version; add an entry with every schema change.
-UPGRADES: dict[int, Callable[[Document], Document]] = {}
+# Add an entry with every schema change; never edit or remove an old one.
+UPGRADES: dict[int, Callable[[Document], Document]] = {1: _v1_to_v2}
+
+# The vector is ~3 KB per resume and only the database needs it (vector search),
+# so it is never read back into the app.
+WITHOUT_EMBEDDING: Document = {"embedding": 0}
 
 
 def upgrade_document(doc: Document) -> Document:
@@ -45,11 +67,11 @@ class MongoResumeRepository:
         self._col = db[RESUMES]
 
     async def get_by_id(self, resume_id: str) -> Resume | None:
-        doc = await self._col.find_one(id_filter(resume_id))
+        doc = await self._col.find_one(id_filter(resume_id), WITHOUT_EMBEDDING)
         return to_resume(doc) if doc else None
 
     async def get_by_external_id(self, external_id: str) -> Resume | None:
-        doc = await self._col.find_one(external_id_filter(external_id))
+        doc = await self._col.find_one(external_id_filter(external_id), WITHOUT_EMBEDDING)
         return to_resume(doc) if doc else None
 
     async def list_page(self, limit: int, after: PageKey | None) -> list[Resume]:
@@ -57,10 +79,14 @@ class MongoResumeRepository:
         # ix_resume_updated, so page 500 costs the same as page 1. skip(n) would walk
         # n index entries first. Trade-off: no "jump to page N", only next.
         query = page_after_filter(after) if after else {}
-        cursor = self._col.find(query).sort(PAGE_SORT).limit(limit)
+        cursor = self._col.find(query, WITHOUT_EMBEDDING).sort(PAGE_SORT).limit(limit)
         return [to_resume(doc) async for doc in cursor]
 
-    async def insert_many(self, resumes: list[NewResume]) -> list[str]:
+    async def insert_many(
+        self, resumes: list[NewResume], embeddings: list[list[float]] | None = None
+    ) -> list[str]:
+        if embeddings is not None and len(embeddings) != len(resumes):
+            raise ValueError("one embedding per resume")
         now = datetime.now(UTC)
         docs = [
             {
@@ -71,7 +97,16 @@ class MongoResumeRepository:
             }
             for r in resumes
         ]
-        result = await self._col.insert_many(docs)
+        for doc, vector in zip(docs, embeddings or [], strict=False):
+            doc["embedding"] = vector
+        try:
+            result = await self._col.insert_many(docs)
+        except BulkWriteError as exc:
+            # The only unique key we write is external_id (ix_resume_external).
+            codes = {e.get("code") for e in exc.details.get("writeErrors", [])}
+            if codes == {DUPLICATE_KEY}:
+                raise ConflictError("A resume with that external id already exists") from exc
+            raise
         logger.info("resumes.inserted", extra={"count": len(result.inserted_ids)})
         return [str(i) for i in result.inserted_ids]
 

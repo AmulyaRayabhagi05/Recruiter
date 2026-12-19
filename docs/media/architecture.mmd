@@ -8,9 +8,11 @@ flowchart TB
         direction TB
         API["<b>API gateway</b><br/>/api/v1 · auth · limits · JSON logs"]
 
-        subgraph SEARCH["SEARCH PATH · no LLM · ~20–150 ms"]
+        subgraph SEARCH["SEARCH PATH · no per-candidate LLM · ~20–150 ms"]
             direction LR
             IDS["<b>ID / Similar</b><br/>_id lookup · stored vector"]
+            JD["<b>JD matching</b> (bonus)<br/>paste JD → ranked shortlist<br/>1 cached LLM call per JD"]
+            SCORE["<b>Match %</b><br/>coverage · semantic · constraints"]
             KWS["<b>Keyword</b><br/>BM25 · synonyms · facets"]
             NLP["<b>NLP / intent</b><br/>vector + keyword → RRF"]
             EMB["<b>Embedder</b><br/>bge-small in-process"]
@@ -33,6 +35,7 @@ flowchart TB
         SK[("<b>skills KB</b>")]
         SYN[("<b>synonyms</b>")]
         JOBS[("<b>jobs queue</b>")]
+        SHORT[("<b>shortlists</b>")]
     end
 
     R2[("<b>Cloudflare R2</b><br/>PDF files")]
@@ -44,6 +47,8 @@ flowchart TB
     API --> INGEST
     API --> KBS
     NLP --> EMB
+    JD --> NLP
+    NLP --> SCORE
     SEARCH -->|query| IDX
     IDX -.- RES
     IS -->|job| WRK
@@ -55,6 +60,7 @@ flowchart TB
     KBS --> SK
     SK -->|generate| SYN
     SYN -.-> IDX
+    JD -.->|save picks| SHORT
     GHA -.->|deploy| APP
 
     classDef client fill:#e0e7ff,stroke:#4338ca,stroke-width:2px,color:#1e1b4b
@@ -66,9 +72,9 @@ flowchart TB
 
     class UI client
     class API,KBS gateway
-    class IDS,KWS,NLP,EMB,CACHE fast
+    class IDS,KWS,NLP,EMB,CACHE,JD,SCORE fast
     class IS,WRK slow
-    class IDX,RES,SK,SYN,JOBS data
+    class IDX,RES,SK,SYN,JOBS,SHORT data
     class R2,LLM,GHA ext
 
     style APP fill:#ffffff,stroke:#0e7490,stroke-width:2px

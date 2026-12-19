@@ -20,6 +20,10 @@ class ResumeRepository(Protocol):
         """Newest `updated_at` first. Returns at most `limit` items after `after`."""
         ...
 
-    async def insert_many(self, resumes: list[NewResume]) -> list[str]:
-        """Store resumes, returning their new ids in order."""
+    async def insert_many(
+        self, resumes: list[NewResume], embeddings: list[list[float]] | None = None
+    ) -> list[str]:
+        """Store resumes (and their vectors, if given), returning new ids in order.
+
+        Raises ConflictError if an external_id is already taken."""
         ...

@@ -27,7 +27,7 @@ These can't be seen in a single file, so they are written down here. Details and
 | Errors | Raise an `AppError` subclass from `app/core/errors.py`. Never return error codes, never raise `HTTPException` in services, never build error JSON. Need a new kind? Add a subclass there |
 | Logging | `logger = logging.getLogger(__name__)`, then `logger.info("thing.happened", extra={...})`. JSON to stdout via `app/core/logging.py`. Log the start/end of meaningful steps with counts and `latency_ms`. Never `print`, never log resume text, PII or secrets |
 | Config | Add a field to `Settings` in `app/core/config.py` and read it via `get_settings()`. Env vars only. Add the key to `.env.example`. Secrets use `SecretStr` |
-| Layout | `app/api/v1/` thin routers · `app/services/` logic · `app/repositories/` the only Mongo code · `app/interfaces/` Protocols for anything swappable (LLM, embedder, storage, cache) · `app/models/` Pydantic · `app/core/` cross-cutting · `app/workers/` · `tests/unit`, `tests/integration`, `tests/compat` · `docs/` · `scripts/` (run as `python -m scripts.<name>`) |
+| Layout | `app/api/v1/` thin routers · `app/services/` logic · `app/repositories/` the only Mongo code · `app/interfaces/` Protocols for anything swappable (LLM, embedder, storage, cache) · `app/adapters/` their implementations, chosen only in `app/adapters/factory.py` · `app/models/` Pydantic · `app/core/` cross-cutting · `app/workers/` · `tests/unit`, `tests/integration`, `tests/compat` · `docs/` · `scripts/` (run as `python -m scripts.<name>`) |
 | Naming | `<thing>_router.py`, `<thing>_service.py`, `<thing>_repository.py`, `interfaces/<thing>.py`, `test_<module>.py` |
 | Limits | Every list/search has a cap (page ≤ 100, `numCandidates` ≤ 500, upload ≤ 10 MB, bulk ≤ 50). Caps live in `app/core/limits.py`. Every Mongo query uses an index: build queries with module-level builders in the repository and add them to the `assert_uses_index` test. Index definitions live only in `app/repositories/indexes.py` |
 | Compatibility | `/api/v1` is additive only: no removing or renaming fields, no making optional fields required. Stored documents carry `schema_version` and old ones are upgraded on read. KB skill ids are deprecated, never deleted. After an additive API change run `python -m scripts.export_openapi` and commit the snapshot |
@@ -43,7 +43,7 @@ These can't be seen in a single file, so they are written down here. Details and
 ## 4. Tests
 - Every new function or endpoint gets unit tests in the same change: the happy path, each error path,
   and each limit.
-- Outside services are faked behind `app/interfaces/` in unit tests (see `tests/fakes/`). Anything
+- Outside services are faked behind `app/interfaces/` in unit tests (see `tests/fakes/`; `pdf_builder.build_pdf` makes real PDFs, so no binary fixtures). Anything
   under `tests/integration/` runs against real local Atlas (`docker compose up -d mongo`) and is part
   of the gate. Never point tests at the cloud; the fixtures refuse.
 - Synthetic data comes from `scripts/synthetic_resumes.py`. Reuse it, don't hand-build bulk data.

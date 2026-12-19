@@ -6,22 +6,37 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.api.dependencies import get_file_store
 from app.core.config import get_settings
 from app.main import create_app
+from tests.fakes.fake_file_store import FakeFileStore
 
 
 @pytest.fixture(autouse=True)
 def _mock_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     # Tests always run as the "mock" environment, whatever the developer's .env says.
     monkeypatch.setenv("APP_ENV", "mock")
+    # Env vars beat .env, so a developer's real providers (e.g. EXTRACTOR=groq) never
+    # leak into tests: no network calls, no API quota used, deterministic results.
+    monkeypatch.setenv("EXTRACTOR", "heuristic")
+    monkeypatch.setenv("EMBEDDER", "hash")
+    monkeypatch.setenv("FILE_STORE", "local")
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()
 
 
 @pytest.fixture
-def app() -> FastAPI:
-    return create_app()
+def files() -> FakeFileStore:
+    return FakeFileStore()
+
+
+@pytest.fixture
+def app(files: FakeFileStore) -> FastAPI:
+    # Unit tests don't run the lifespan, so nothing sets app.state.file_store.
+    app = create_app()
+    app.dependency_overrides[get_file_store] = lambda: files
+    return app
 
 
 @pytest.fixture

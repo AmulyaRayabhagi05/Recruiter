@@ -1,18 +1,22 @@
-"""ID search: fetch one resume by id or external id, or page through all of them."""
+"""ID search: fetch one resume by id or external id, page through all of them, or
+download the original PDF."""
 
 from typing import Annotated
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Path, Query
+from fastapi import APIRouter, Depends, Path, Query, Response
 
 from app.api.dependencies import get_resume_service
 from app.core.limits import DEFAULT_PAGE_SIZE, MAX_EXTERNAL_ID_LEN, MAX_PAGE_SIZE
 from app.models.problem import problem_responses
 from app.models.resume import Resume, ResumePage
+from app.services.ingest_service import PDF_CONTENT_TYPE
 from app.services.resume_service import ResumeService
 
 router = APIRouter(prefix="/resumes", tags=["resumes"])
 
 Service = Annotated[ResumeService, Depends(get_resume_service)]
+ResumeId = Annotated[str, Path(pattern="^[0-9a-f]{24}$")]
 
 
 @router.get("", response_model=ResumePage, responses=problem_responses(422))
@@ -43,6 +47,18 @@ async def get_resume(
     service: Service,
     # Format checked here (422) rather than letting a bad id reach Mongo: the
     # caller learns the id is malformed, not merely missing.
-    resume_id: Annotated[str, Path(pattern="^[0-9a-f]{24}$")],
+    resume_id: ResumeId,
 ) -> Resume:
     return await service.get(resume_id)
+
+
+@router.get(
+    "/{resume_id}/file",
+    response_class=Response,
+    responses={200: {"content": {PDF_CONTENT_TYPE: {}}}} | problem_responses(404, 422),
+)
+async def download_resume_file(service: Service, resume_id: ResumeId) -> Response:
+    meta, data = await service.get_file(resume_id)
+    # RFC 6266 filename*: safe for any characters in the uploaded name.
+    disposition = f"attachment; filename*=UTF-8''{quote(meta.filename)}"
+    return Response(data, media_type=PDF_CONTENT_TYPE, headers={"Content-Disposition": disposition})
