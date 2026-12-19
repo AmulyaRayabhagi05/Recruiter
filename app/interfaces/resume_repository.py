@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Protocol
 
-from app.models.resume import NewResume, Resume
+from app.models.resume import NewResume, Resume, ResumeTags
 
 # Keyset position: (updated_at, id) of the last item already returned.
 PageKey = tuple[datetime, str]
@@ -27,3 +27,12 @@ class ResumeRepository(Protocol):
 
         Raises ConflictError if an external_id is already taken."""
         ...
+
+    async def list_tags(
+        self, skill_ids: list[str] | None = None, unmapped: list[str] | None = None
+    ) -> list[ResumeTags]:
+        """KB fields of resumes having any of `skill_ids` or `unmapped` terms.
+        Both None means every resume (a full re-tag after an import)."""
+        ...
+
+    async def set_tags(self, tags: list[ResumeTags]) -> None: ...

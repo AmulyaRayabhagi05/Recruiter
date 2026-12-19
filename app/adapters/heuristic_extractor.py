@@ -17,7 +17,7 @@ from app.models.resume import (
     ResumeSections,
     SpokenLanguage,
 )
-from app.services.starter_skills import categories_for, find_skills
+from app.services.kb_core import find_skills
 
 _MONTH_NAMES = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 _MONTHS = {m: i for i, m in enumerate(_MONTH_NAMES, 1)}
@@ -27,6 +27,7 @@ _EDU = re.compile(r"^(?:(\w+)\s+)?(.+?),\s*(.+?),\s*(\d{4})\s*$")
 _YEAR_SUFFIX = re.compile(r"\s*\((\d{4})\)\s*$")
 _LANG = re.compile(r"^([A-Za-z ]+?)\s*(?:\(([^)]+)\))?$")
 _LOCATION = re.compile(r"^[A-Z][A-Za-z .]+,\s*[A-Z]{2}$|^Remote$")
+_SKILL_SEPARATORS = re.compile(r"[,;|•·\n]+")
 _TODAY = date(2026, 12, 1)  # fixed "now" keeps years_experience deterministic in tests
 
 
@@ -89,6 +90,15 @@ def parse_languages(text: str | None) -> list[SpokenLanguage]:
     ]
 
 
+def skill_terms(sections: ResumeSections, text: str) -> list[str]:
+    """Every listed term from the skills section (known or not, so new ones reach the
+    knowledge base's review queue); without one, known skills found in the whole text."""
+    if sections.skills:
+        terms = (t.strip() for t in _SKILL_SEPARATORS.split(sections.skills))
+        return list(dict.fromkeys(t for t in terms if t))
+    return find_skills(text)
+
+
 def years_of_experience(jobs: list[Job]) -> float | None:
     starts = [j.start for j in jobs if j.start]
     if not starts:
@@ -109,7 +119,7 @@ def _header(text: str) -> tuple[str, str | None, str | None]:
 class HeuristicExtractor:
     async def extract(self, text: str, sections: ResumeSections) -> NewResume:
         name, headline, location = _header(text)
-        skills = find_skills(sections.skills or text)
+        skills = skill_terms(sections, text)
         jobs = parse_jobs(sections.experience)
         return NewResume(
             name=name,
@@ -117,7 +127,6 @@ class HeuristicExtractor:
             location=location,
             summary=sections.summary,
             skills=skills,
-            skill_categories=categories_for(skills),
             jobs=jobs,
             years_experience=years_of_experience(jobs),
             education=parse_education(sections.education),

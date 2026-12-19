@@ -8,11 +8,13 @@ from app.adapters.hash_embedder import HashEmbedder
 from app.adapters.heuristic_extractor import HeuristicExtractor
 from app.core.limits import MAX_EXTERNAL_ID_LEN
 from app.services.ingest_service import IngestService
+from app.services.kb_service import KbService
 from app.workers.ingest_worker import IngestWorker
 from scripts.load_resumes import drain, find_pdfs, outcomes, queue_folder
 from tests.fakes.fake_file_store import FakeFileStore
 from tests.fakes.fake_ingest_job_repository import FakeIngestJobRepository
 from tests.fakes.fake_resume_repository import FakeResumeRepository
+from tests.fakes.fake_skill_repository import FakeKbCandidateRepository, FakeSkillRepository
 from tests.fakes.pdf_builder import build_pdf
 from tests.fakes.sample_resume import SAMPLE_TEXT
 
@@ -59,7 +61,8 @@ async def test_load_then_reload(
 ) -> None:
     counts, job_ids = await queue_folder(service, find_pdfs(folder))
     assert counts == {"queued": 3, "rejected": 1}
-    worker = IngestWorker(jobs, resumes, files, HeuristicExtractor(), HashEmbedder(8))
+    kb = KbService(FakeSkillRepository(), FakeKbCandidateRepository(), resumes)
+    worker = IngestWorker(jobs, resumes, files, HeuristicExtractor(), HashEmbedder(8), kb)
     await drain(worker, jobs, poll=0)
     assert await outcomes(jobs, job_ids) == {"done": 2, "failed:unsupported_file": 1}
     stored = await resumes.get_by_external_id("10554236")

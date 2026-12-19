@@ -21,3 +21,10 @@ JOB_MAX_ATTEMPTS = 3  # then the job is marked failed instead of retrying foreve
 JOB_LOCK_SECONDS = 300  # a crashed worker's job becomes claimable again after this
 JOB_RETRY_DELAY_SECONDS = 30  # wait before retrying after an outside service failed
 WORKER_IDLE_POLL_SECONDS = 2.0  # how often an idle worker checks for new jobs
+
+# --- knowledge base ---
+KB_AUTO_ACCEPT_CONFIDENCE = 0.85  # user's choice: LLM proposals at/above this go in unreviewed
+KB_MIN_CANDIDATE_COUNT = 2  # a term seen once is often a typo; wait for a second sighting
+KB_PROPOSE_BATCH = 20  # terms per LLM call: fewer calls under the free-tier limit
+MAX_TERM_LEN = 64  # longer "skills" are sentences, not terms
+MAX_TERM_WORDS = 5

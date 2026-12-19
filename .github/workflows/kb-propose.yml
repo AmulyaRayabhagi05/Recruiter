@@ -1,0 +1,32 @@
+# Grows the knowledge base: sends the most-seen unknown skill terms to the LLM once a week.
+# Off until the repo variable KB_PROPOSE_ENABLED is "true" (set it once staging/production has data),
+# so it never runs against an empty or wrong database by accident.
+# Needs repo secrets MONGODB_URI and GROQ_API_KEY (MONGODB_DB variable optional).
+name: kb-propose
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * 1"   # Mondays 06:00 UTC
+
+concurrency:
+  group: kb-propose
+  cancel-in-progress: false
+
+jobs:
+  propose:
+    if: vars.KB_PROPOSE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    env:
+      MONGODB_URI: ${{ secrets.MONGODB_URI }}
+      MONGODB_DB: ${{ vars.MONGODB_DB || 'recruiter' }}
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      EXTRACTOR: groq
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e .
+      - run: python -m scripts.propose_kb --uri "$MONGODB_URI" --db "$MONGODB_DB" --allow-cloud

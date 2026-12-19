@@ -12,6 +12,8 @@ from pymongo import MongoClient
 from app.core.config import get_settings
 from app.main import create_app
 from app.repositories.resume_repository import MongoResumeRepository
+from app.repositories.skill_repository import MongoSkillRepository
+from app.services.kb_core import core_skills
 from tests.fakes.fake_resume_repository import new_resume
 from tests.fakes.pdf_builder import build_pdf
 from tests.fakes.sample_resume import SAMPLE_TEXT
@@ -51,6 +53,8 @@ def test_get_inserted_resume_over_http(live_client: TestClient) -> None:
 
 
 def test_upload_is_processed_by_the_worker_end_to_end(live_client: TestClient) -> None:
+    kb = MongoSkillRepository(live_client.app.state.db)  # type: ignore[attr-defined]
+    live_client.portal.call(kb.replace_all, list(core_skills().values()))  # type: ignore[union-attr]
     pdf = build_pdf(SAMPLE_TEXT)
     res = live_client.post(
         "/api/v1/resumes", files={"file": ("jane.pdf", pdf)}, data={"external_id": "J1"}
@@ -66,6 +70,8 @@ def test_upload_is_processed_by_the_worker_end_to_end(live_client: TestClient) -
     resume = live_client.get(f"/api/v1/resumes/{job['resume_id']}").json()
     assert resume["name"] == "Jane Doe" and resume["external_id"] == "J1"
     assert resume["contact"]["email"] == "jane.doe@example.com"
+    assert resume["skills"][:2] == ["python", "aws"] and "cloud" in resume["skill_categories"]
+    assert resume["certifications"][0]["skills"] == ["aws"]
     assert "embedding" not in resume
     assert live_client.get(f"/api/v1/resumes/{job['resume_id']}/file").content == pdf
     again = live_client.post("/api/v1/resumes", files={"file": ("copy.pdf", pdf)})

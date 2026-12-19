@@ -18,6 +18,9 @@ logger = logging.getLogger(__name__)
 Document = dict[str, Any]
 RESUMES = "resumes"
 INGEST_JOBS = "ingest_jobs"
+SKILLS = "skills"
+KB_CANDIDATES = "kb_candidates"
+KB_SYNONYMS = "kb_synonyms"  # Atlas Search synonym source (used by keyword search)
 
 
 class _DateEncoder(TypeEncoder):

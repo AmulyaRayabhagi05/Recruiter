@@ -1,0 +1,184 @@
+# Curated core of the knowledge base (domain "tech").
+#
+# Why a hand-written core on top of O*NET: O*NET groups tools by software type
+# ("Cloud-based management software", "Object or component oriented development software"),
+# not the categories a recruiter searches by (cloud, devops, frontend...). This file
+#   1. defines those recruiter categories,
+#   2. defines the most common skills with their everyday aliases (k8s, golang, postgres),
+#   3. maps O*NET categories and vendor name prefixes onto them.
+# Ids are stable forever: never rename or delete one, deprecate it instead.
+# To add another domain later (e.g. healthcare), add a sibling file with domain = "...".
+
+domain = "tech"
+
+[categories]
+cloud = "Cloud"
+devops = "DevOps"
+programming = "Programming languages"
+frontend = "Frontend"
+backend = "Backend"
+mobile = "Mobile"
+database = "Databases"
+data = "Data engineering"
+analytics = "Analytics & BI"
+ml = "Machine learning & AI"
+security = "Security"
+testing = "Testing & QA"
+networking = "Networking"
+operating-systems = "Operating systems"
+project-management = "Project management"
+office = "Office & productivity"
+business-software = "Business software (ERP, CRM)"
+design = "Design & media"
+cad = "CAD / CAM"
+
+# id = { name, aliases (lower case), parents (category or skill ids) }
+[skills]
+aws = { name = "AWS", aliases = ["amazon web services", "amazon web services aws", "amazon aws"], parents = ["cloud"] }
+aws-ec2 = { name = "Amazon EC2", aliases = ["ec2", "amazon elastic compute cloud ec2", "aws ec2"], parents = ["aws"] }
+aws-s3 = { name = "Amazon S3", aliases = ["s3", "amazon simple storage service s3", "aws s3"], parents = ["aws"] }
+aws-lambda = { name = "AWS Lambda", aliases = ["lambda"], parents = ["aws"] }
+gcp = { name = "Google Cloud", aliases = ["google cloud platform", "google cloud"], parents = ["cloud"] }
+azure = { name = "Microsoft Azure", aliases = ["microsoft azure", "ms azure"], parents = ["cloud"] }
+docker = { name = "Docker", aliases = [], parents = ["devops"] }
+kubernetes = { name = "Kubernetes", aliases = ["k8s"], parents = ["devops", "cloud"] }
+terraform = { name = "Terraform", aliases = ["hashicorp terraform"], parents = ["devops", "cloud"] }
+ansible = { name = "Ansible", aliases = ["red hat ansible"], parents = ["devops"] }
+jenkins = { name = "Jenkins", aliases = [], parents = ["devops"] }
+github-actions = { name = "GitHub Actions", aliases = [], parents = ["devops"] }
+ci-cd = { name = "CI/CD", aliases = ["ci cd", "continuous integration", "continuous delivery"], parents = ["devops"] }
+git = { name = "Git", aliases = ["github", "gitlab"], parents = ["devops"] }
+linux = { name = "Linux", aliases = [], parents = ["operating-systems"] }
+python = { name = "Python", aliases = ["python3"], parents = ["programming"] }
+java = { name = "Java", aliases = [], parents = ["programming"] }
+go = { name = "Go", aliases = ["golang"], parents = ["programming"] }
+javascript = { name = "JavaScript", aliases = ["js", "ecmascript"], parents = ["programming", "frontend"] }
+typescript = { name = "TypeScript", aliases = ["ts"], parents = ["programming", "frontend"] }
+csharp = { name = "C#", aliases = ["c#", "c sharp"], parents = ["programming"] }
+cplusplus = { name = "C++", aliases = ["c++", "cpp"], parents = ["programming"] }
+c = { name = "C", aliases = [], parents = ["programming"] }
+rust = { name = "Rust", aliases = [], parents = ["programming"] }
+kotlin = { name = "Kotlin", aliases = [], parents = ["programming", "mobile"] }
+swift = { name = "Swift", aliases = ["apple swift"], parents = ["programming", "mobile"] }
+ruby = { name = "Ruby", aliases = [], parents = ["programming"] }
+php = { name = "PHP", aliases = [], parents = ["programming", "backend"] }
+scala = { name = "Scala", aliases = [], parents = ["programming"] }
+r = { name = "R", aliases = [], parents = ["programming", "analytics"] }
+sql = { name = "SQL", aliases = ["structured query language sql", "structured query language"], parents = ["database"] }
+bash = { name = "Bash", aliases = ["shell scripting", "bash shell"], parents = ["programming", "operating-systems"] }
+html = { name = "HTML", aliases = ["html5", "hypertext markup language html"], parents = ["frontend"] }
+css = { name = "CSS", aliases = ["css3", "cascading style sheets css"], parents = ["frontend"] }
+react = { name = "React", aliases = ["react.js", "reactjs"], parents = ["frontend"] }
+angular = { name = "Angular", aliases = ["angularjs"], parents = ["frontend"] }
+vue = { name = "Vue.js", aliases = ["vue", "vuejs"], parents = ["frontend"] }
+nodejs = { name = "Node.js", aliases = ["node", "node.js", "nodejs"], parents = ["backend"] }
+fastapi = { name = "FastAPI", aliases = [], parents = ["backend", "python"] }
+django = { name = "Django", aliases = [], parents = ["backend", "python"] }
+flask = { name = "Flask", aliases = [], parents = ["backend", "python"] }
+spring = { name = "Spring", aliases = ["spring boot", "spring framework"], parents = ["backend", "java"] }
+dotnet = { name = ".NET", aliases = [".net", "dotnet", "asp.net", "microsoft .net framework"], parents = ["backend"] }
+rest-api = { name = "REST APIs", aliases = ["rest", "restful", "rest api"], parents = ["backend"] }
+graphql = { name = "GraphQL", aliases = [], parents = ["backend"] }
+microservices = { name = "Microservices", aliases = [], parents = ["backend"] }
+android = { name = "Android", aliases = [], parents = ["mobile"] }
+ios = { name = "iOS", aliases = [], parents = ["mobile"] }
+react-native = { name = "React Native", aliases = [], parents = ["mobile", "react"] }
+flutter = { name = "Flutter", aliases = [], parents = ["mobile"] }
+postgresql = { name = "PostgreSQL", aliases = ["postgres"], parents = ["database"] }
+mysql = { name = "MySQL", aliases = [], parents = ["database"] }
+mongodb = { name = "MongoDB", aliases = ["mongo"], parents = ["database"] }
+redis = { name = "Redis", aliases = [], parents = ["database"] }
+oracle-db = { name = "Oracle Database", aliases = ["oracle db", "oracle"], parents = ["database"] }
+sql-server = { name = "Microsoft SQL Server", aliases = ["sql server", "mssql", "ms sql"], parents = ["database"] }
+elasticsearch = { name = "Elasticsearch", aliases = ["elastic search"], parents = ["database"] }
+dynamodb = { name = "Amazon DynamoDB", aliases = ["dynamodb"], parents = ["database", "aws"] }
+spark = { name = "Apache Spark", aliases = ["apache spark", "pyspark"], parents = ["data"] }
+airflow = { name = "Apache Airflow", aliases = ["apache airflow"], parents = ["data"] }
+kafka = { name = "Apache Kafka", aliases = ["kafka", "apache kafka"], parents = ["data"] }
+hadoop = { name = "Apache Hadoop", aliases = ["hadoop", "apache hadoop"], parents = ["data"] }
+snowflake = { name = "Snowflake", aliases = [], parents = ["data", "database"] }
+dbt = { name = "dbt", aliases = ["data build tool"], parents = ["data"] }
+etl = { name = "ETL", aliases = ["elt", "data pipelines"], parents = ["data"] }
+redshift = { name = "Amazon Redshift", aliases = ["redshift"], parents = ["data", "aws"] }
+bigquery = { name = "BigQuery", aliases = ["google bigquery"], parents = ["data", "gcp"] }
+tableau = { name = "Tableau", aliases = [], parents = ["analytics"] }
+power-bi = { name = "Power BI", aliases = ["powerbi", "microsoft power bi"], parents = ["analytics"] }
+excel = { name = "Microsoft Excel", aliases = ["excel", "ms excel"], parents = ["office", "analytics"] }
+pandas = { name = "pandas", aliases = [], parents = ["analytics", "python"] }
+pytorch = { name = "PyTorch", aliases = ["torch"], parents = ["ml"] }
+tensorflow = { name = "TensorFlow", aliases = [], parents = ["ml"] }
+scikit-learn = { name = "scikit-learn", aliases = ["sklearn"], parents = ["ml"] }
+machine-learning = { name = "Machine learning", aliases = [], parents = ["ml"] }
+deep-learning = { name = "Deep learning", aliases = [], parents = ["ml"] }
+nlp = { name = "Natural language processing", aliases = ["nlp"], parents = ["ml"] }
+llm = { name = "Large language models", aliases = ["llms", "llm", "generative ai", "genai"], parents = ["ml"] }
+selenium = { name = "Selenium", aliases = [], parents = ["testing"] }
+pytest = { name = "pytest", aliases = [], parents = ["testing", "python"] }
+junit = { name = "JUnit", aliases = [], parents = ["testing", "java"] }
+cypress = { name = "Cypress", aliases = [], parents = ["testing"] }
+penetration-testing = { name = "Penetration testing", aliases = ["pentesting", "pen testing"], parents = ["security"] }
+siem = { name = "SIEM", aliases = [], parents = ["security"] }
+jira = { name = "Jira", aliases = ["atlassian jira"], parents = ["project-management"] }
+agile = { name = "Agile", aliases = ["scrum", "kanban"], parents = ["project-management"] }
+figma = { name = "Figma", aliases = [], parents = ["design"] }
+salesforce = { name = "Salesforce", aliases = [], parents = ["business-software"] }
+sap = { name = "SAP", aliases = ["sap erp"], parents = ["business-software"] }
+
+[onet.category_parents]   # O*NET element id -> our categories
+"2.E.11.e" = ["cloud"]                    # Cloud-based management software
+"2.E.16.i" = ["cloud"]                    # Cloud-based data access and sharing software
+"2.E.14.e" = ["cloud", "security"]        # Cloud-based protection or security software
+"2.E.14.a" = ["security"]
+"2.E.14.b" = ["security"]
+"2.E.14.c" = ["security"]
+"2.E.14.d" = ["security"]
+"2.E.6.d" = ["database"]                  # Database management system software
+"2.E.6.j" = ["database"]
+"2.E.6.f" = ["database"]                  # Database user interface and query software
+"2.E.6.e" = ["analytics"]                 # Database reporting software
+"2.E.6.m" = ["analytics"]                 # Business intelligence and data analysis software
+"2.E.9.d" = ["analytics"]                 # Analytical or scientific software
+"2.E.6.g" = ["data"]                      # Data mining software
+"2.E.6.a" = ["ml"]                        # Categorization or classification software
+"2.E.6.b" = ["ml"]                        # Clustering software
+"2.E.7.a" = ["devops"]                    # Configuration management software
+"2.E.11.c" = ["devops"]                   # Administration software
+"2.E.17.a" = ["devops"]                   # Enterprise system management software
+"2.E.7.b" = ["programming"]               # Development environment software
+"2.E.7.e" = ["programming"]               # Object or component oriented development software
+"2.E.7.i" = ["programming"]               # Compiler and decompiler software
+"2.E.7.f" = ["testing"]                   # Program testing software
+"2.E.7.d" = ["frontend"]                  # Graphical user interface development software
+"2.E.7.h" = ["frontend", "backend"]       # Web platform development software
+"2.E.7.c" = ["backend"]                   # Enterprise application integration software
+"2.E.10.a" = ["backend"]                  # Application server software
+"2.E.11.a" = ["networking"]
+"2.E.12.e" = ["networking"]
+"2.E.12.g" = ["networking"]
+"2.E.12.n" = ["networking"]
+"2.E.13.b" = ["operating-systems"]
+"2.E.13.c" = ["operating-systems"]
+"2.E.1.e" = ["project-management"]
+"2.E.1.k" = ["office"]
+"2.E.4.d" = ["office"]
+"2.E.4.f" = ["office"]
+"2.E.4.i" = ["office"]
+"2.E.2.b" = ["business-software"]
+"2.E.6.c" = ["business-software"]
+"2.E.1.l" = ["business-software"]
+"2.E.4.b" = ["design"]
+"2.E.4.c" = ["design"]
+"2.E.4.g" = ["design"]
+"2.E.4.k" = ["design"]
+"2.E.9.c" = ["cad"]
+"2.E.9.k" = ["cad"]
+"2.E.9.m" = ["cad"]
+
+[onet.name_prefix_parents]   # O*NET tool names starting with this -> extra parent
+"Amazon " = "aws"
+"AWS " = "aws"
+"Microsoft Azure" = "azure"
+"Google Cloud" = "gcp"
+
+[onet]
+exclude_categories = ["2.E.3.a"]   # Action games: not a work skill

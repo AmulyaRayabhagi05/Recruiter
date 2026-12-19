@@ -9,7 +9,7 @@ from fastapi import FastAPI
 from pymongo.errors import PyMongoError
 
 from app.adapters.factory import build_embedder, build_extractor, build_file_store
-from app.api.v1 import health_router, ingest_router, resume_router
+from app.api.v1 import health_router, ingest_router, kb_router, resume_router
 from app.core.config import Settings, get_settings
 from app.core.errors import register_error_handlers
 from app.core.logging import configure_logging
@@ -18,6 +18,8 @@ from app.repositories.indexes import ensure_indexes
 from app.repositories.ingest_job_repository import MongoIngestJobRepository
 from app.repositories.mongo import create_client, get_database
 from app.repositories.resume_repository import MongoResumeRepository
+from app.repositories.skill_repository import MongoKbCandidateRepository, MongoSkillRepository
+from app.services.kb_service import KbService
 from app.workers.ingest_worker import IngestWorker
 
 API_V1_PREFIX = "/api/v1"
@@ -26,12 +28,15 @@ logger = logging.getLogger(__name__)
 
 
 def _start_worker(app: FastAPI, settings: Settings, stop: asyncio.Event) -> asyncio.Task[None]:
+    db = app.state.db
+    resumes = MongoResumeRepository(db)
     worker = IngestWorker(
-        jobs=MongoIngestJobRepository(app.state.db),
-        resumes=MongoResumeRepository(app.state.db),
+        jobs=MongoIngestJobRepository(db),
+        resumes=resumes,
         files=app.state.file_store,
         extractor=build_extractor(settings),
         embedder=build_embedder(settings),
+        kb=KbService(MongoSkillRepository(db), MongoKbCandidateRepository(db), resumes),
     )
     return asyncio.create_task(worker.run_forever(stop), name="ingest-worker")
 
@@ -72,6 +77,7 @@ def create_app() -> FastAPI:
     app.include_router(health_router.router, prefix=API_V1_PREFIX)
     app.include_router(resume_router.router, prefix=API_V1_PREFIX)
     app.include_router(ingest_router.router, prefix=API_V1_PREFIX)
+    app.include_router(kb_router.router, prefix=API_V1_PREFIX)
 
     logger.info(
         "app.started", extra={"env": settings.app_env.value, "version": settings.app_version}

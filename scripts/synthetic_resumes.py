@@ -16,8 +16,9 @@ from app.models.resume import (
     Project,
     SpokenLanguage,
 )
+from app.models.skill import SkillKind
+from app.services.kb_core import core_skills, tags_for
 from app.services.resume_parser import redact_contact, split_sections
-from app.services.starter_skills import SKILLS, categories_for
 
 FIRST = [
     "Ava",
@@ -138,8 +139,13 @@ def _jobs(rng: random.Random) -> list[Job]:
     return jobs
 
 
+def _skill_ids() -> list[str]:
+    return sorted(i for i, s in core_skills().items() if s.kind is SkillKind.SKILL)
+
+
 def make_resume(rng: random.Random, n: int) -> NewResume:
-    skills = rng.sample(sorted(SKILLS), rng.randint(3, 7))
+    skills = rng.sample(_skill_ids(), rng.randint(3, 7))
+    ancestors, categories = tags_for(skills)
     jobs = _jobs(rng)
     first_start = min(j.start for j in jobs if j.start)
     first, last = rng.choice(FIRST), rng.choice(LAST)
@@ -153,7 +159,8 @@ def make_resume(rng: random.Random, n: int) -> NewResume:
         years_experience=round(2026 - first_start.year + first_start.month / 12, 1),
         summary=f"{jobs[0].title} experienced with {', '.join(skills[:3])}.",
         skills=skills,
-        skill_categories=categories_for(skills),
+        skill_categories=categories,
+        skill_ancestors=ancestors,
         jobs=jobs,
         education=[
             Education(
@@ -170,7 +177,8 @@ def make_resume(rng: random.Random, n: int) -> NewResume:
             links=[f"https://github.com/example-{n}"],
         ),
         certifications=[
-            Certification(name=c, year=rng.randint(first_start.year, 2026)) for c in certs
+            Certification(name=c, year=rng.randint(first_start.year, 2026), skills=[CERTS[c]])
+            for c in certs
         ],
         projects=[
             Project(

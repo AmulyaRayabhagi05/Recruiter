@@ -15,10 +15,13 @@ from app.core.errors import UnauthorizedError
 from app.interfaces.file_store import FileStore
 from app.interfaces.ingest_job_repository import IngestJobRepository
 from app.interfaces.resume_repository import ResumeRepository
+from app.interfaces.skill_repository import KbCandidateRepository, SkillRepository
 from app.repositories.ingest_job_repository import MongoIngestJobRepository
 from app.repositories.mongo import Document, ping
 from app.repositories.resume_repository import MongoResumeRepository
+from app.repositories.skill_repository import MongoKbCandidateRepository, MongoSkillRepository
 from app.services.ingest_service import IngestService
+from app.services.kb_service import KbService
 from app.services.resume_service import ResumeService
 
 
@@ -63,6 +66,26 @@ def get_ingest_service(
     files: FileStore = Depends(get_file_store),
 ) -> IngestService:
     return IngestService(jobs, resumes, files)
+
+
+def get_skill_repository(
+    db: AsyncDatabase[Document] = Depends(get_database),
+) -> SkillRepository:
+    return MongoSkillRepository(db)
+
+
+def get_kb_candidate_repository(
+    db: AsyncDatabase[Document] = Depends(get_database),
+) -> KbCandidateRepository:
+    return MongoKbCandidateRepository(db)
+
+
+def get_kb_service(
+    skills: SkillRepository = Depends(get_skill_repository),
+    candidates: KbCandidateRepository = Depends(get_kb_candidate_repository),
+    resumes: ResumeRepository = Depends(get_resume_repository),
+) -> KbService:
+    return KbService(skills, candidates, resumes)
 
 
 def require_api_key(
