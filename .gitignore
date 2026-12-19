@@ -1,0 +1,25 @@
+# Secrets: never commit. Use .env.example for the key list.
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+coverage.xml
+dist/
+build/
+*.egg-info/
+
+# Local data / tooling
+data/local/
+.idea/
+.vscode/
+.DS_Store
