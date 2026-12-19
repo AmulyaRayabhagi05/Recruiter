@@ -29,7 +29,7 @@ These can't be seen in a single file, so they are written down here. Details and
 | Config | Add a field to `Settings` in `app/core/config.py` and read it via `get_settings()`. Env vars only. Add the key to `.env.example`. Secrets use `SecretStr` |
 | Layout | `app/api/v1/` thin routers · `app/services/` logic · `app/repositories/` the only Mongo code · `app/interfaces/` Protocols for anything swappable (LLM, embedder, storage, cache) · `app/models/` Pydantic · `app/core/` cross-cutting · `app/workers/` · `tests/unit`, `tests/integration`, `tests/compat` · `docs/` · `scripts/` (run as `python -m scripts.<name>`) |
 | Naming | `<thing>_router.py`, `<thing>_service.py`, `<thing>_repository.py`, `interfaces/<thing>.py`, `test_<module>.py` |
-| Limits | Every list/search has a cap (page ≤ 100, `numCandidates` ≤ 500, upload ≤ 10 MB, bulk ≤ 50). Every Mongo query uses an index, which the `explain()` test enforces. Index definitions live in `scripts/create_indexes.py` |
+| Limits | Every list/search has a cap (page ≤ 100, `numCandidates` ≤ 500, upload ≤ 10 MB, bulk ≤ 50). Caps live in `app/core/limits.py`. Every Mongo query uses an index: build queries with module-level builders in the repository and add them to the `assert_uses_index` test. Index definitions live only in `app/repositories/indexes.py` |
 | Compatibility | `/api/v1` is additive only: no removing or renaming fields, no making optional fields required. Stored documents carry `schema_version` and old ones are upgraded on read. KB skill ids are deprecated, never deleted. After an additive API change run `python -m scripts.export_openapi` and commit the snapshot |
 
 ## 3. Comments
@@ -43,12 +43,14 @@ These can't be seen in a single file, so they are written down here. Details and
 ## 4. Tests
 - Every new function or endpoint gets unit tests in the same change: the happy path, each error path,
   and each limit.
-- Outside services are faked behind `app/interfaces/` in unit tests. Real MongoDB tests are marked
-  `@pytest.mark.integration` (they run against `docker compose up mongo`).
+- Outside services are faked behind `app/interfaces/` in unit tests (see `tests/fakes/`). Anything
+  under `tests/integration/` runs against real local Atlas (`docker compose up -d mongo`) and is part
+  of the gate. Never point tests at the cloud; the fixtures refuse.
+- Synthetic data comes from `scripts/synthetic_resumes.py`. Reuse it, don't hand-build bulk data.
 
 ## 5. The gate (run before saying done)
 `python -m scripts.check` must print `GATE: PASS`. It runs:
-ruff lint and format · mypy --strict · pytest with coverage ≥ 85% (≥ 90% for `app/services/`) ·
+ruff lint and format · mypy --strict (app + scripts) · pytest incl. integration (needs local Atlas) with coverage ≥ 85% (≥ 90% for `app/services/`) ·
 radon complexity ≤ 10 per function · maintainability grade A · no duplicate blocks ≥ 6 lines ·
 the compat tests. CI runs the same script on every PR.
 
