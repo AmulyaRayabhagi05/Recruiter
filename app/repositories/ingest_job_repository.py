@@ -40,6 +40,10 @@ def claim_filter(now: datetime) -> Document:
     return {"status": {"$in": CLAIMABLE}, "available_at": {"$lte": now}}
 
 
+def open_filter() -> Document:
+    return {"status": {"$in": CLAIMABLE}}
+
+
 def active_sha_filter(sha256: str) -> Document:
     return {"sha256": sha256, "status": {"$ne": JobStatus.FAILED.value}}
 
@@ -86,6 +90,9 @@ class MongoIngestJobRepository:
             return_document=ReturnDocument.AFTER,
         )
         return to_job(doc) if doc else None
+
+    async def count_open(self) -> int:
+        return await self._col.count_documents(open_filter())
 
     async def mark_done(self, job_id: str, resume_id: str) -> None:
         await self._set(job_id, status=JobStatus.DONE.value, resume_id=resume_id)

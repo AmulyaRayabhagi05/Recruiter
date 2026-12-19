@@ -10,6 +10,7 @@ from app.repositories.ingest_job_repository import (
     MongoIngestJobRepository,
     active_sha_filter,
     claim_filter,
+    open_filter,
 )
 from app.repositories.mongo import INGEST_JOBS, Document
 from tests.integration.explain import assert_uses_index
@@ -76,6 +77,15 @@ async def test_done_and_failed(repo: MongoIngestJobRepository) -> None:
     assert failed.error_code == "unsupported_file"
 
 
+async def test_count_open(repo: MongoIngestJobRepository) -> None:
+    a, b = await repo.create(_job("1" * 64)), await repo.create(_job("2" * 64))
+    await repo.claim_next()
+    assert await repo.count_open() == 2  # one queued, one processing
+    await repo.mark_done(a.id, "c" * 24)
+    await repo.mark_failed(b.id, "x", "y")
+    assert await repo.count_open() == 0
+
+
 async def test_find_active_by_sha_ignores_failed(repo: MongoIngestJobRepository) -> None:
     job = await repo.create(_job())
     assert (await repo.find_active_by_sha("a" * 64)) == job
@@ -95,3 +105,4 @@ async def test_queries_use_indexes(
     col = db[INGEST_JOBS]
     await assert_uses_index(col, claim_filter(datetime.now(UTC)), CLAIM_SORT, limit=1)
     await assert_uses_index(col, active_sha_filter("a" * 64))
+    await assert_uses_index(col, open_filter())

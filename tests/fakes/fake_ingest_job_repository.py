@@ -36,6 +36,9 @@ class FakeIngestJobRepository:
             return None
         return self._update(job.id, status=JobStatus.PROCESSING, attempts=job.attempts + 1)
 
+    async def count_open(self) -> int:
+        return sum(j.status in (JobStatus.QUEUED, JobStatus.PROCESSING) for j in self.jobs.values())
+
     async def mark_done(self, job_id: str, resume_id: str) -> None:
         self._update(job_id, status=JobStatus.DONE, resume_id=resume_id)
 
