@@ -1,0 +1,77 @@
+%% Source for docs/media/architecture.png. Re-render with:
+%% npx -y @mermaid-js/mermaid-cli -i docs/media/architecture.mmd -o docs/media/architecture.png -s 2 -b white
+%%{init: {"theme": "base", "themeVariables": {"fontSize": "18px", "fontFamily": "Segoe UI, Arial"}, "flowchart": {"curve": "basis", "nodeSpacing": 40, "rankSpacing": 60}}}%%
+flowchart TB
+    UI["<b>Recruiter UI / API client</b>"]
+
+    subgraph APP["Docker container on Hugging Face Space · FastAPI"]
+        direction TB
+        API["<b>API gateway</b><br/>/api/v1 · auth · limits · JSON logs"]
+
+        subgraph SEARCH["SEARCH PATH · no LLM · ~20–150 ms"]
+            direction LR
+            IDS["<b>ID / Similar</b><br/>_id lookup · stored vector"]
+            KWS["<b>Keyword</b><br/>BM25 · synonyms · facets"]
+            NLP["<b>NLP / intent</b><br/>vector + keyword → RRF"]
+            EMB["<b>Embedder</b><br/>bge-small in-process"]
+            CACHE["<b>TTL cache</b>"]
+        end
+
+        subgraph INGEST["INGEST PATH · background · ~1–5 s per resume"]
+            direction LR
+            IS["<b>Upload</b><br/>%PDF- magic bytes · ≤10 MB"]
+            WRK["<b>Worker</b><br/>text → fields → skills → vector"]
+        end
+
+        KBS["<b>Knowledge base service</b><br/>AWS → Cloud → Infrastructure"]
+    end
+
+    subgraph DATA["MongoDB Atlas M0"]
+        direction LR
+        IDX{{"<b>Indexes</b><br/>Atlas Search · Vector HNSW · B-tree"}}
+        RES[("<b>resumes</b>")]
+        SK[("<b>skills KB</b>")]
+        SYN[("<b>synonyms</b>")]
+        JOBS[("<b>jobs queue</b>")]
+    end
+
+    R2[("<b>Cloudflare R2</b><br/>PDF files")]
+    LLM[["<b>LLM free tier</b><br/>Groq / Gemini"]]
+    GHA[["<b>GitHub Actions</b><br/>CI gate · deploy · KB cron"]]
+
+    UI -->|HTTPS| API
+    API --> SEARCH
+    API --> INGEST
+    API --> KBS
+    NLP --> EMB
+    SEARCH -->|query| IDX
+    IDX -.- RES
+    IS -->|job| WRK
+    IS -->|PDF| R2
+    IS -->|enqueue| JOBS
+    WRK -->|extract once| LLM
+    WRK -->|upsert| RES
+    WRK --> KBS
+    KBS --> SK
+    SK -->|generate| SYN
+    SYN -.-> IDX
+    GHA -.->|deploy| APP
+
+    classDef client fill:#e0e7ff,stroke:#4338ca,stroke-width:2px,color:#1e1b4b
+    classDef gateway fill:#cffafe,stroke:#0e7490,stroke-width:2px,color:#083344
+    classDef fast fill:#dcfce7,stroke:#15803d,stroke-width:2px,color:#052e16
+    classDef slow fill:#ffedd5,stroke:#c2410c,stroke-width:2px,color:#431407
+    classDef data fill:#f1f5f9,stroke:#334155,stroke-width:2px,color:#0f172a
+    classDef ext fill:#f3e8ff,stroke:#7e22ce,stroke-width:2px,color:#3b0764
+
+    class UI client
+    class API,KBS gateway
+    class IDS,KWS,NLP,EMB,CACHE fast
+    class IS,WRK slow
+    class IDX,RES,SK,SYN,JOBS data
+    class R2,LLM,GHA ext
+
+    style APP fill:#ffffff,stroke:#0e7490,stroke-width:2px
+    style SEARCH fill:#f0fdf4,stroke:#15803d,stroke-dasharray:4 3
+    style INGEST fill:#fff7ed,stroke:#c2410c,stroke-dasharray:4 3
+    style DATA fill:#f8fafc,stroke:#334155,stroke-width:2px
