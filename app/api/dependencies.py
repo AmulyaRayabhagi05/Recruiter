@@ -3,20 +3,33 @@
 Unit tests swap these with `app.dependency_overrides` to inject fakes.
 """
 
+import secrets
 from collections.abc import Awaitable, Callable
+from typing import Annotated
 
-from fastapi import Depends, Request
+from fastapi import Depends, Header, Request
 from pymongo.asynchronous.database import AsyncDatabase
 
+from app.core.config import Settings, get_settings
+from app.core.errors import UnauthorizedError
+from app.interfaces.file_store import FileStore
+from app.interfaces.ingest_job_repository import IngestJobRepository
 from app.interfaces.resume_repository import ResumeRepository
+from app.repositories.ingest_job_repository import MongoIngestJobRepository
 from app.repositories.mongo import Document, ping
 from app.repositories.resume_repository import MongoResumeRepository
+from app.services.ingest_service import IngestService
 from app.services.resume_service import ResumeService
 
 
 def get_database(request: Request) -> AsyncDatabase[Document]:
     db: AsyncDatabase[Document] = request.app.state.db  # set by the lifespan in app.main
     return db
+
+
+def get_file_store(request: Request) -> FileStore:
+    store: FileStore = request.app.state.file_store  # set by the lifespan in app.main
+    return store
 
 
 def get_db_ping(
@@ -31,7 +44,38 @@ def get_resume_repository(
     return MongoResumeRepository(db)
 
 
+def get_ingest_job_repository(
+    db: AsyncDatabase[Document] = Depends(get_database),
+) -> IngestJobRepository:
+    return MongoIngestJobRepository(db)
+
+
 def get_resume_service(
     repo: ResumeRepository = Depends(get_resume_repository),
+    files: FileStore = Depends(get_file_store),
 ) -> ResumeService:
-    return ResumeService(repo)
+    return ResumeService(repo, files)
+
+
+def get_ingest_service(
+    jobs: IngestJobRepository = Depends(get_ingest_job_repository),
+    resumes: ResumeRepository = Depends(get_resume_repository),
+    files: FileStore = Depends(get_file_store),
+) -> IngestService:
+    return IngestService(jobs, resumes, files)
+
+
+def require_api_key(
+    settings: Annotated[Settings, Depends(get_settings)],
+    x_api_key: Annotated[str | None, Header()] = None,
+) -> None:
+    """Guards write routes. Off when API_KEY is unset (local/mock); config validation
+    makes it mandatory in staging and production. One shared key (vs user accounts):
+    the portal has a handful of recruiters and no sign-up flow yet."""
+    if settings.api_key is None:
+        return
+    # compare_digest: constant time, so the key can't be guessed byte by byte from timings.
+    if x_api_key is None or not secrets.compare_digest(
+        x_api_key.encode(), settings.api_key.get_secret_value().encode()
+    ):
+        raise UnauthorizedError("Missing or wrong X-API-Key header")

@@ -4,7 +4,9 @@ import pytest
 
 from app.core.errors import InputValidationError, NotFoundError
 from app.core.limits import MAX_PAGE_SIZE
+from app.services.ingest_service import pdf_key
 from app.services.resume_service import ResumeService, decode_cursor, encode_cursor
+from tests.fakes.fake_file_store import FakeFileStore
 from tests.fakes.fake_resume_repository import FakeResumeRepository, new_resume
 
 
@@ -14,8 +16,8 @@ def repo() -> FakeResumeRepository:
 
 
 @pytest.fixture
-def service(repo: FakeResumeRepository) -> ResumeService:
-    return ResumeService(repo)
+def service(repo: FakeResumeRepository, files: FakeFileStore) -> ResumeService:
+    return ResumeService(repo, files)
 
 
 async def test_get_returns_resume(repo: FakeResumeRepository, service: ResumeService) -> None:
@@ -99,3 +101,23 @@ def _b64(raw: str) -> str:
 def test_bad_cursor_is_rejected(cursor: str) -> None:
     with pytest.raises(InputValidationError, match="cursor"):
         decode_cursor(cursor)
+
+
+FILE = {"filename": "cv.pdf", "size_bytes": 3, "sha256": "ab" * 32}
+
+
+async def test_get_file_returns_metadata_and_bytes(
+    repo: FakeResumeRepository, files: FakeFileStore, service: ResumeService
+) -> None:
+    [rid] = await repo.insert_many([new_resume(file=FILE)])
+    files.files[pdf_key(FILE["sha256"])] = b"pdf"
+    meta, data = await service.get_file(rid)
+    assert (meta.filename, data) == ("cv.pdf", b"pdf")
+
+
+async def test_get_file_without_upload_is_not_found(
+    repo: FakeResumeRepository, service: ResumeService
+) -> None:
+    [rid] = await repo.insert_many([new_resume()])  # e.g. seeded, never uploaded
+    with pytest.raises(NotFoundError, match="no uploaded file"):
+        await service.get_file(rid)

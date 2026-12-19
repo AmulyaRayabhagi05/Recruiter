@@ -1,7 +1,9 @@
 """The real app (lifespan, indexes on startup, dependencies) against local Atlas."""
 
+import time
 import uuid
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -11,14 +13,17 @@ from app.core.config import get_settings
 from app.main import create_app
 from app.repositories.resume_repository import MongoResumeRepository
 from tests.fakes.fake_resume_repository import new_resume
+from tests.fakes.pdf_builder import build_pdf
+from tests.fakes.sample_resume import SAMPLE_TEXT
 from tests.integration.conftest import TEST_URI
 
 
 @pytest.fixture
-def live_client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+def live_client(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[TestClient]:
     db_name = f"test_app_{uuid.uuid4().hex[:8]}"
     monkeypatch.setenv("MONGODB_URI", TEST_URI)
     monkeypatch.setenv("MONGODB_DB", db_name)
+    monkeypatch.setenv("FILE_STORE_DIR", str(tmp_path))
     get_settings.cache_clear()
     with TestClient(create_app()) as client:  # `with` runs the lifespan
         yield client
@@ -43,6 +48,28 @@ def test_get_inserted_resume_over_http(live_client: TestClient) -> None:
     assert live_client.get(f"/api/v1/resumes/{rid}").json()["name"] == "Linus"
     assert live_client.get("/api/v1/resumes/by-external-id/L1").json()["id"] == rid
     assert live_client.get("/api/v1/resumes").json()["items"][0]["id"] == rid
+
+
+def test_upload_is_processed_by_the_worker_end_to_end(live_client: TestClient) -> None:
+    pdf = build_pdf(SAMPLE_TEXT)
+    res = live_client.post(
+        "/api/v1/resumes", files={"file": ("jane.pdf", pdf)}, data={"external_id": "J1"}
+    )
+    assert res.status_code == 202
+    job_url = f"/api/v1/ingest-jobs/{res.json()['job']['id']}"
+    deadline = time.monotonic() + 15
+    while (job := live_client.get(job_url).json())["status"] != "done":
+        assert job["status"] != "failed", job
+        assert time.monotonic() < deadline, "worker did not finish in time"
+        time.sleep(0.1)
+
+    resume = live_client.get(f"/api/v1/resumes/{job['resume_id']}").json()
+    assert resume["name"] == "Jane Doe" and resume["external_id"] == "J1"
+    assert resume["contact"]["email"] == "jane.doe@example.com"
+    assert "embedding" not in resume
+    assert live_client.get(f"/api/v1/resumes/{job['resume_id']}/file").content == pdf
+    again = live_client.post("/api/v1/resumes", files={"file": ("copy.pdf", pdf)})
+    assert again.status_code == 200 and again.json()["duplicate"] is True
 
 
 def test_ready_reports_502_when_database_is_unreachable(monkeypatch: pytest.MonkeyPatch) -> None:
