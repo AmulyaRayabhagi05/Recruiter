@@ -278,12 +278,15 @@ Cloudflare Workers (free) can't run this Python app with a model, and Cloudflare
 ### Functional
 - Upload PDF resumes (single and bulk ≤ 50), checked by magic bytes, parsed in the background, job status endpoint.
 - Store and download the original PDF.
-- **ID search:** by `_id` / `external_id`. **Similar resumes** by ID.
+- **Resume sections:** contact (email, phone, links), experience, education, skills, **certifications**, **projects**, **languages spoken**, and the **raw text of each section** (for highlights).
+- **ID search:** by `_id` / `external_id`. **Similar resumes** for any resume (excluding itself, filterable).
 - **Keyword search:** exact company/title/skill, fuzzy text, synonyms, category facets.
 - **NLP search:** intent via KB expansion + embeddings (hybrid).
-- **Filters:** skills (must / nice-to-have), category, years of experience, current/past company, title, location/remote, education level, degree field, updated date.
+- **Filters:** skills (must / nice-to-have), category, years of experience, current/past company, title, location/remote, education level, degree field, certifications, languages, updated date.
 - Sorting (relevance / recency / experience) and pagination.
-- Match reasons in results (e.g. "AWS → Cloud").
+- **Match % on every result** (0–100) with a breakdown (skill coverage, semantic similarity, constraints) plus matched and missing items, e.g. "AWS → Cloud".
+- **Highlights:** which section matched and the matching words.
+- **Bonus: job-description matching.** Paste a JD → requirements extracted → candidates ranked by match % with gaps ("missing: Kubernetes") → selected into a saved shortlist.
 - Knowledge-base admin: add/edit skills, aliases and parents. Review LLM proposals. Re-tag.
 - Re-index and delete a resume.
 
@@ -295,7 +298,7 @@ Cloudflare Workers (free) can't run this Python app with a model, and Cloudflare
 | Relevance | precision@10 ≥ 0.8 on a labelled query set |
 | Scale | 11k resumes now, design headroom to about 1M (bigger Atlas tier, same code) |
 | Security | no secrets in git, magic-byte checks on uploads, auth on write/admin routes, TLS, no PII in logs |
-| Privacy | resume text sent only to the chosen extraction LLM |
+| Privacy | resume text sent only to the chosen extraction LLM, with email and phone redacted first. Contact details never logged or embedded |
 | Availability | stateless container. Cold start after idle is accepted on the free tier |
 | Observability | JSON logs to stdout with `request_id` and `latency_ms`. One place to look (`docs/operations.md`) |
 | Maintainability | consistent layout, exceptions + one error handler, env-only config, coverage ≥ 85% |

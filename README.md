@@ -6,7 +6,9 @@ Search about 11k PDF resumes three ways:
 - **NLP / intent**: understands meaning, so a search for **cloud** also finds a resume that only says **AWS**.
 - **ID**: open a resume by ID, or find resumes **similar** to it.
 
-Every search can be narrowed with filters (skills, category, years of experience, company, title, location, education, date).
+Every search can be narrowed with filters (skills, category, years of experience, company, title, location, education, certifications, languages, date). Every result shows a **match %** with a breakdown (skill coverage, meaning, constraints) and highlights where it matched, and each resume lists **similar candidates**.
+
+**Bonus:** paste a **job description** to get candidates ranked by match %, with what's missing ("missing: Kubernetes"), and pick them into a shortlist.
 
 > **Status:** Phase 3 (resume storage, ID search, indexes). Keyword and NLP search come in later phases. The code arrives phase by phase. See [docs/devlog.md](docs/devlog.md).
 
