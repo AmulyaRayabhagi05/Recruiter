@@ -66,7 +66,8 @@ Full design, diagrams, trade-offs and requirements: **[docs/architecture.md](doc
 | Search service | Keyword, NLP (hybrid) search + filters | `app/services/search_service.py` |
 | Repositories | The only code that talks to MongoDB | `app/repositories/` |
 | Indexes | Every index, defined once, created at startup | `app/repositories/indexes.py` |
-| Limits | Every cap (page size, id length, DB timeout) | `app/core/limits.py` |
+| Adapters | Outside services behind interfaces: file store (local / R2), extractor (rules / Groq LLM), embedder (hash / fastembed) | `app/adapters/`, `app/interfaces/` |
+| Limits | Every cap (page size, upload size, bulk count, retries) | `app/core/limits.py` |
 
 *(Paths are filled in as each phase lands.)*
 
@@ -90,13 +91,23 @@ Full design, diagrams, trade-offs and requirements: **[docs/architecture.md](doc
 
 | Method | Path | What |
 |---|---|---|
+| POST | `/api/v1/resumes` | Upload one PDF (`file`, optional `external_id`). 202 with a job; 200 if the same file was already uploaded. 413 over 10 MB, 415 not a PDF, 409 external id in use |
+| POST | `/api/v1/resumes/bulk` | Upload up to 50 PDFs (`files`). One bad file rejects the request |
+| GET | `/api/v1/ingest-jobs/{id}` | Job status: `queued` · `processing` · `done` (with `resume_id`) · `failed` (with `error_code`) |
 | GET | `/api/v1/resumes/{id}` | One resume by id (24-char hex). 404 if missing, 422 if malformed |
+| GET | `/api/v1/resumes/{id}/file` | The original PDF |
 | GET | `/api/v1/resumes/by-external-id/{external_id}` | One resume by your own reference |
 | GET | `/api/v1/resumes?limit=20&cursor=…` | Newest first. `limit` ≤ 100. Follow `next_cursor` for the next page |
 | GET | `/api/v1/health` | Liveness |
 | GET | `/api/v1/health/ready` | 200 when MongoDB answers, 502 otherwise |
 
+Upload routes need the `X-API-Key` header when `API_KEY` is set (always in staging and production).
 Errors are always `application/problem+json` with a stable `code`. Full docs at `/docs` when running.
+
+```bash
+curl -F "file=@cv.pdf" -F "external_id=HR-42" http://localhost:8000/api/v1/resumes
+curl http://localhost:8000/api/v1/ingest-jobs/<job id>      # until status is "done"
+```
 
 ## How to run
 
@@ -146,6 +157,11 @@ Environment variables only. The full list is in [`.env.example`](.env.example).
 | `LOG_LEVEL` | `INFO` | log level |
 | `MONGODB_URI` | local Atlas | connection string (secret) |
 | `MONGODB_DB` | `recruiter` | database name |
+| `API_KEY` | unset | required as `X-API-Key` on uploads when set |
+| `FILE_STORE` | `local` | `local` (disk, `FILE_STORE_DIR`) or `r2` (+ `R2_*` settings) |
+| `EXTRACTOR` | `heuristic` | `heuristic` (rules, offline) or `groq` (+ `GROQ_API_KEY`) |
+| `EMBEDDER` | `hash` | `hash` (fake, offline) or `fastembed` (real, bge-small) |
+| `WORKER_ENABLED` | `true` | run the ingest worker in the API process |
 
 ### Deploy
 Manual only: GitHub → **Actions → deploy → Run workflow** (staging from `staging`, production from `main`).

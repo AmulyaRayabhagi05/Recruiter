@@ -28,3 +28,13 @@ One dated line per step. Newest at the bottom.
 - 2026-12-18: The integration index test caught a real COLLSCAN: a partial unique index on `external_id` is not used by plain equality. The query now carries `$type: "string"`. Query builders are shared by the repository and the index tests.
 - 2026-12-18: Synthetic resume generator, seed/create-indexes scripts with a cloud guard, index benchmark (11k resumes: indexed 0.9–3 ms vs full scan 25–60 ms; keyset deep page 21 keys vs skip() 10,021). Results in `docs/indexing.md`.
 - 2026-12-18: Gate now includes integration tests (local Atlas in CI too) and type-checks `scripts/` (which caught a wrong return type). 98 tests, 100% coverage, gate PASS. Docker smoke with no DB: health 200, ready 502.
+
+## Phase 4: Ingest + richer resume sections (`feature/4-ingest`)
+
+- 2026-12-19: Phase 3 approved. PR #3 merged into `mock`. Branched `feature/4-ingest`. First commit: architecture doc, diagram and README updated for resume sections, match %, highlights, similar resumes and the JD-matching bonus.
+- 2026-12-19: Resume `schema_version` 2 (contact, certifications, projects, languages, raw sections, file) with a v1→v2 upgrade on read. Embeddings stored but never read back.
+- 2026-12-19: Interfaces + adapters for file store (local / R2), extractor (rules / Groq), embedder (hash / fastembed), chosen in one factory. Config validates that each chosen provider is fully configured and that staging/production have an API key.
+- 2026-12-19: Upload routes, `ingest_jobs` queue in Mongo with atomic claiming and lock expiry, in-process worker with retry/fail rules, PDF download route, API-key guard on writes. Decision 004.
+- 2026-12-19: Contact details are found by regex and redacted before the extractor; a test checks they never reach the extractor or the logs. Duplicate external ids now surface as `ConflictError` from the repository.
+- 2026-12-19: The ingest-job integration test caught that `create` returned microsecond timestamps while Mongo stores milliseconds; `now` is truncated in the repository.
+- 2026-12-19: Gate PASS: 198 tests, 99.5% coverage, incl. end-to-end upload → worker → resume against local Atlas and explain checks on the claim and dedupe queries.
