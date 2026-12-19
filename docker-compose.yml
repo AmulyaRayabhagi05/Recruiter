@@ -1,0 +1,31 @@
+# Local stack: the API + MongoDB Atlas Local (supports Atlas Search and Vector Search,
+# so search behaves like the cloud cluster without an account or network).
+#   docker compose up --build        -> http://localhost:8000/docs
+services:
+  mongo:
+    image: mongodb/mongodb-atlas-local:8.0
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: .
+    ports:
+      - "8000:7860"
+    environment:
+      APP_ENV: local
+      LOG_LEVEL: INFO
+      # Local Atlas, never the cloud cluster: .env is deliberately not loaded here.
+      MONGODB_URI: mongodb://mongo:27017/?directConnection=true
+    depends_on:
+      mongo:
+        condition: service_healthy
+
+volumes:
+  mongo-data:
