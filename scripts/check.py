@@ -56,9 +56,10 @@ def check_mypy() -> tuple[bool, str]:
 
 
 def check_tests_and_coverage() -> tuple[bool, str]:
-    # Integration tests need MongoDB; a separate CI job runs them (added with Phase 3).
+    # Includes integration tests, so MongoDB must be up (docker compose up -d mongo):
+    # repositories are only exercised there, and skipping them would hide gaps.
     p = _run([
-        PY, "-m", "pytest", "-m", "not integration", "-p", "no:warnings",
+        PY, "-m", "pytest", "-p", "no:warnings",
         "--cov=app", "--cov-branch", "--cov-report=json:coverage.json",
     ])  # fmt: skip
     if p.returncode != 0:
