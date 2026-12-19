@@ -16,6 +16,11 @@ from tests.fakes.fake_file_store import FakeFileStore
 def _mock_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     # Tests always run as the "mock" environment, whatever the developer's .env says.
     monkeypatch.setenv("APP_ENV", "mock")
+    # Env vars beat .env, so a developer's real providers (e.g. EXTRACTOR=groq) never
+    # leak into tests: no network calls, no API quota used, deterministic results.
+    monkeypatch.setenv("EXTRACTOR", "heuristic")
+    monkeypatch.setenv("EMBEDDER", "hash")
+    monkeypatch.setenv("FILE_STORE", "local")
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()
