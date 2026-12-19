@@ -10,7 +10,7 @@ import logging
 from pymongo import ASCENDING, DESCENDING, IndexModel
 from pymongo.asynchronous.database import AsyncDatabase
 
-from app.repositories.mongo import RESUMES, Document
+from app.repositories.mongo import INGEST_JOBS, RESUMES, Document
 
 logger = logging.getLogger(__name__)
 
@@ -29,9 +29,22 @@ RESUME_INDEXES = [
     IndexModel([("updated_at", DESCENDING), ("_id", DESCENDING)], name="ix_resume_updated"),
 ]
 
+INGEST_JOB_INDEXES = [
+    # Worker claim: status IN (queued, processing) AND available_at <= now, oldest first.
+    # Equality field first, then the range/sort field (ESR rule).
+    IndexModel([("status", ASCENDING), ("available_at", ASCENDING)], name="ix_job_claim"),
+    # Upload dedupe against jobs still queued/processing/done.
+    IndexModel([("sha256", ASCENDING)], name="ix_job_sha"),
+]
+
+INDEXES = {RESUMES: RESUME_INDEXES, INGEST_JOBS: INGEST_JOB_INDEXES}
+
 
 async def ensure_indexes(db: AsyncDatabase[Document]) -> list[str]:
     """Create any missing indexes. Safe to run repeatedly (no-op when they exist)."""
-    names = await db[RESUMES].create_indexes(RESUME_INDEXES)
-    logger.info("indexes.ensured", extra={"collection": RESUMES, "indexes": names})
+    names: list[str] = []
+    for collection, models in INDEXES.items():
+        created = await db[collection].create_indexes(models)
+        logger.info("indexes.ensured", extra={"collection": collection, "indexes": created})
+        names += created
     return names

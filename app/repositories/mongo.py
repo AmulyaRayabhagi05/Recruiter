@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 
 Document = dict[str, Any]
 RESUMES = "resumes"
+INGEST_JOBS = "ingest_jobs"
 
 
 class _DateEncoder(TypeEncoder):
