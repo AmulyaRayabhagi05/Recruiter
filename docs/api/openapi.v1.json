@@ -913,6 +913,59 @@
           }
         }
       }
+    },
+    "/api/v1/search/keyword": {
+      "post": {
+        "tags": [
+          "search"
+        ],
+        "summary": "Keyword Search",
+        "operationId": "keyword_search_api_v1_search_keyword_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {},
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {},
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1168,6 +1221,79 @@
         ],
         "title": "Education"
       },
+      "FacetBucket": {
+        "properties": {
+          "value": {
+            "type": "string",
+            "title": "Value"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "value",
+          "count"
+        ],
+        "title": "FacetBucket"
+      },
+      "Facets": {
+        "properties": {
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/FacetBucket"
+            },
+            "type": "array",
+            "title": "Categories",
+            "default": []
+          },
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/FacetBucket"
+            },
+            "type": "array",
+            "title": "Skills",
+            "default": []
+          },
+          "locations": {
+            "items": {
+              "$ref": "#/components/schemas/FacetBucket"
+            },
+            "type": "array",
+            "title": "Locations",
+            "default": []
+          },
+          "companies": {
+            "items": {
+              "$ref": "#/components/schemas/FacetBucket"
+            },
+            "type": "array",
+            "title": "Companies",
+            "default": []
+          },
+          "certifications": {
+            "items": {
+              "$ref": "#/components/schemas/FacetBucket"
+            },
+            "type": "array",
+            "title": "Certifications",
+            "default": []
+          },
+          "languages": {
+            "items": {
+              "$ref": "#/components/schemas/FacetBucket"
+            },
+            "type": "array",
+            "title": "Languages",
+            "default": []
+          }
+        },
+        "type": "object",
+        "title": "Facets",
+        "description": "Counts over all results (not just this page), for refining the search.\nCompany, location and language values come back lower-cased."
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -1208,6 +1334,34 @@
           "env"
         ],
         "title": "HealthResponse"
+      },
+      "Highlight": {
+        "properties": {
+          "section": {
+            "type": "string",
+            "title": "Section",
+            "description": "Where it matched: experience, skills, summary, ..."
+          },
+          "snippet": {
+            "type": "string",
+            "title": "Snippet"
+          },
+          "hits": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Hits",
+            "description": "The words that matched, as written",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "section",
+          "snippet"
+        ],
+        "title": "Highlight"
       },
       "IngestJob": {
         "properties": {
@@ -1414,6 +1568,170 @@
         ],
         "title": "KbCandidate"
       },
+      "MatchScore": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Total",
+            "description": "Fit %. Relevance results are listed by it"
+          },
+          "coverage": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Coverage",
+            "description": "Share of asked-for terms found at all"
+          },
+          "skills": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skills",
+            "description": "Asked skills used in work (listed-only: no credit)"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title",
+            "description": "Job titles fit (current job counts most)"
+          },
+          "experience": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Experience",
+            "description": "Years against the asked range"
+          },
+          "keywords": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keywords",
+            "description": "Other asked words found in the resume"
+          },
+          "certifications": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Certifications"
+          },
+          "requirements": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requirements",
+            "description": "Company, location, language filters met"
+          },
+          "matched": {
+            "items": {
+              "$ref": "#/components/schemas/MatchedTerm"
+            },
+            "type": "array",
+            "title": "Matched",
+            "default": []
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Missing",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "total",
+          "coverage"
+        ],
+        "title": "MatchScore",
+        "description": "ATS-style fit. Each part is 0-100, or null when the search didn't ask about it;\n`total` weighs the asked parts (skills 40, title 20, experience 20, keywords 10,\ncertifications 5, other requirements 5), re-weighted to 100."
+      },
+      "MatchVia": {
+        "type": "string",
+        "enum": [
+          "skill",
+          "parent",
+          "certified",
+          "listed",
+          "text"
+        ],
+        "title": "MatchVia"
+      },
+      "MatchedTerm": {
+        "properties": {
+          "term": {
+            "type": "string",
+            "title": "Term"
+          },
+          "via": {
+            "$ref": "#/components/schemas/MatchVia"
+          },
+          "skill": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skill",
+            "description": "KB skill id, when the term is a known skill"
+          }
+        },
+        "type": "object",
+        "required": [
+          "term",
+          "via"
+        ],
+        "title": "MatchedTerm"
+      },
       "Problem": {
         "properties": {
           "type": {
@@ -1537,6 +1855,31 @@
         "title": "Proposal",
         "description": "Where the LLM thinks an unknown term belongs."
       },
+      "QueryUnderstanding": {
+        "properties": {
+          "skills": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Skills",
+            "description": "KB skill ids found in the query",
+            "default": []
+          },
+          "words": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Words",
+            "description": "Other words, matched as text",
+            "default": []
+          }
+        },
+        "type": "object",
+        "title": "QueryUnderstanding",
+        "description": "How the query was read: known skills (via the KB) and the other words."
+      },
       "ReadyResponse": {
         "properties": {
           "status": {
@@ -1645,6 +1988,43 @@
             "title": "Unmapped Skills",
             "description": "Skills not in the knowledge base yet (queued for review)",
             "default": []
+          },
+          "evidenced_skills": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Evidenced Skills",
+            "description": "Skills that appear in work experience or projects, not only listed",
+            "default": []
+          },
+          "evidenced_ancestors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Evidenced Ancestors",
+            "description": "What the evidenced skills imply through the KB (aws -> cloud)",
+            "default": []
+          },
+          "category_strength": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Category Strength",
+            "description": "Evidenced skills per category: how strongly the resume fits it",
+            "default": {}
+          },
+          "titles": {
+            "$ref": "#/components/schemas/TitleLevels",
+            "description": "Job titles by recency, for title fit in the match %",
+            "default": {
+              "older": [],
+              "now_categories": [],
+              "before_categories": [],
+              "older_categories": []
+            }
           },
           "jobs": {
             "items": {
@@ -1889,6 +2269,351 @@
         "title": "ResumeSections",
         "description": "Raw text of each section as it appeared in the PDF. Used for search highlights."
       },
+      "SearchFilters": {
+        "properties": {
+          "skills": {
+            "items": {
+              "type": "string",
+              "maxLength": 100,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Skills",
+            "description": "Has all of these, stated or via the KB (aws counts for cloud)",
+            "default": []
+          },
+          "categories": {
+            "items": {
+              "type": "string",
+              "maxLength": 100,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Categories",
+            "description": "In any of these categories, e.g. cloud, data",
+            "default": []
+          },
+          "companies": {
+            "items": {
+              "type": "string",
+              "maxLength": 100,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Companies",
+            "description": "Worked at any of these companies (exact name)",
+            "default": []
+          },
+          "titles": {
+            "items": {
+              "type": "string",
+              "maxLength": 100,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Titles",
+            "description": "Held any of these job titles (exact title)",
+            "default": []
+          },
+          "locations": {
+            "items": {
+              "type": "string",
+              "maxLength": 100,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Locations",
+            "description": "Lives in any of these locations (exact)",
+            "default": []
+          },
+          "certifications": {
+            "items": {
+              "type": "string",
+              "maxLength": 100,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Certifications",
+            "description": "Has a certification for any of these skills, or with this exact name",
+            "default": []
+          },
+          "languages": {
+            "items": {
+              "type": "string",
+              "maxLength": 100,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Languages",
+            "description": "Speaks all of these languages",
+            "default": []
+          },
+          "min_years": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 60.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Years"
+          },
+          "max_years": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 60.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Years"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "SearchFilters",
+        "description": "Every filter narrows the results; values within one filter are alternatives\nexcept where noted. Text values match whole names in any case."
+      },
+      "SearchHit": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "external_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "headline": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Headline"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location"
+          },
+          "years_experience": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Years Experience"
+          },
+          "skills": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Skills",
+            "default": []
+          },
+          "skill_categories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Skill Categories",
+            "default": []
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "match": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MatchScore"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when browsing with filters only (nothing to score against)"
+          },
+          "highlights": {
+            "items": {
+              "$ref": "#/components/schemas/Highlight"
+            },
+            "type": "array",
+            "title": "Highlights",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "updated_at"
+        ],
+        "title": "SearchHit"
+      },
+      "SearchPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SearchHit"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total",
+            "description": "All matching resumes. First page only"
+          },
+          "facets": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Facets"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "First page only"
+          },
+          "understood": {
+            "$ref": "#/components/schemas/QueryUnderstanding"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "understood"
+        ],
+        "title": "SearchPage"
+      },
+      "SearchRequest": {
+        "properties": {
+          "q": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Q",
+            "description": "Words, skills, companies or titles. Leave out to browse with filters"
+          },
+          "filters": {
+            "$ref": "#/components/schemas/SearchFilters",
+            "default": {
+              "skills": [],
+              "categories": [],
+              "companies": [],
+              "titles": [],
+              "locations": [],
+              "certifications": [],
+              "languages": []
+            }
+          },
+          "sort": {
+            "$ref": "#/components/schemas/SortOrder",
+            "default": "relevance"
+          },
+          "limit": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "default": 20
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cursor",
+            "description": "`next_cursor` of the previous page"
+          },
+          "min_match": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Match",
+            "description": "Only results scoring at least this match %. Needs relevance sort and a query or filters to score against"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "SearchRequest"
+      },
       "Skill": {
         "properties": {
           "id": {
@@ -1993,6 +2718,15 @@
         ],
         "title": "SkillSource"
       },
+      "SortOrder": {
+        "type": "string",
+        "enum": [
+          "relevance",
+          "newest",
+          "experience"
+        ],
+        "title": "SortOrder"
+      },
       "SpokenLanguage": {
         "properties": {
           "language": {
@@ -2017,6 +2751,70 @@
           "language"
         ],
         "title": "SpokenLanguage"
+      },
+      "TitleLevels": {
+        "properties": {
+          "now": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Now",
+            "description": "Current or most recent job title"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before",
+            "description": "The job before that"
+          },
+          "older": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Older",
+            "default": []
+          },
+          "now_categories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Now Categories",
+            "description": "e.g. \"Security Analyst\" -> security",
+            "default": []
+          },
+          "before_categories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Before Categories",
+            "default": []
+          },
+          "older_categories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Older Categories",
+            "default": []
+          }
+        },
+        "type": "object",
+        "title": "TitleLevels",
+        "description": "Job titles by recency and the KB categories they name, kept apart so search can\ngive the current job full title credit and older ones less (an ATS reads the current\ntitle first). Computed at tagging from `jobs`."
       },
       "UploadAccepted": {
         "properties": {

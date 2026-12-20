@@ -47,3 +47,15 @@ One dated line per step. Newest at the bottom.
 - 2026-12-19: KB checkpoint answered: O*NET + best extras, tech now but domain-agnostic, parent matches rank lower, auto-accept LLM proposals at >= 0.85. Recorded in decision 005.
 - 2026-12-19: Built the KB: curated core (`app/kb/tech_core.toml`) + O*NET 31.1 importer, precomputed ancestors, tagging at ingest (skills, ancestors, categories, certifications), unknown-term counts, LLM proposer, review endpoints, synonyms, targeted re-tag. The merge rule had to keep kinds apart (a cycle) and ignore O*NET parents for curated skills (AWS under "database").
 - 2026-12-19: Live check on local Atlas: real O*NET import = 8,920 skills, 10 conflicts, ~4.6 s incl. re-tag of 2,000 resumes. 5 PDFs via Groq: certifications wrongly tagged a category ("Data Engineer" -> data), fixed to skills only; Groq shortened names, prompt now keeps them as written. `propose_kb` auto-accepted databricks, next.js and helm (0.9-0.95) and re-tagged their resumes.
+
+## Phase 6: Keyword search + filters (`feature/6-keyword-search`)
+
+- 2026-12-19: Phase 5 approved. PR #5 merged into `mock`. Branched `feature/6-keyword-search`.
+- 2026-12-19: Found that the "local Atlas" on 27017 was a plain MongoDB Windows service (no Atlas Search). Atlas Local now runs on 27018 (`MONGO_PORT`); CI already used Atlas Local.
+- 2026-12-19: Built keyword search: `POST /search/keyword`, KB-aware query reading, Atlas Search compound (filters + ranking with KB synonyms, fuzzy, skill boosts), facets, highlights, match %, `searchAfter` paging. Decision 006.
+- 2026-12-19: Probing real Atlas Search caught three problems. Synonyms turned multi-word queries into phrases (fixed with `matchCriteria: any`). Text scores outranked skill coverage (boosts resized). `$searchMeta` counts stop at 1,000 by default.
+- 2026-12-19: Search benchmark at 11k: highlighting 16 fields doubled latency; now only section text is highlighted. Whole keyword search p95 is 40-93 ms (target 150).
+- 2026-12-19: Review feedback. Deleted the old `job_portal_mongo-data` volume after checking a copy: it held only Mongo system databases (logs), no app data. Compose Atlas Local runs on 27018.
+- 2026-12-19: Match % is now ATS-style (skills 40, title 20, experience 20, keywords 10, certifications 5, requirements 5). A skill counts only with evidence in jobs, experience or projects. Filter-only browsing is ranked by fit and scored. Existing data needs `import_kb --retag` for evidence.
+- 2026-12-19: Relevance results are now ordered by match % (the best 60 are scored and sorted per page), so a lower % never sits above a higher one. A 100-row window broke the 150 ms target; 60 keeps p95 at ~133 ms.
+- 2026-12-19: Replaced the scored window with an engine-computed match %: each part is constant-score clauses, so Atlas ranks by the % itself on every page; added `min_match`. Compared against scoring 60/300/500 in Python (docs/indexing.md): exact order at p95 ~120 ms vs 200-300 ms. Title fit now uses titles stored by recency (needs `import_kb --retag`).

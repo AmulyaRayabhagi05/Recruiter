@@ -16,6 +16,8 @@ from pymongo.errors import ServerSelectionTimeoutError
 from app.repositories.mongo import Document, get_database
 
 TEST_URI = os.environ.get("TEST_MONGODB_URI", "mongodb://localhost:27017/?directConnection=true")
+# A cold Atlas Local container can take a while to start its search node.
+SEARCH_WAIT_S = 120
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:

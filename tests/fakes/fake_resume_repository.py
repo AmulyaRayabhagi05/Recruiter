@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 
 from app.core.errors import ConflictError
 from app.interfaces.resume_repository import PageKey
-from app.models.resume import NewResume, Resume, ResumeTags
+from app.models.resume import NewResume, Resume, ResumeTags, evidence_text
 
 _BASE_TIME = datetime(2026, 1, 1, tzinfo=UTC)
 
@@ -56,6 +56,12 @@ class FakeResumeRepository:
                 skill_ancestors=r.skill_ancestors,
                 skill_categories=r.skill_categories,
                 unmapped_skills=r.unmapped_skills,
+                evidenced_skills=r.evidenced_skills,
+                evidenced_ancestors=r.evidenced_ancestors,
+                category_strength=r.category_strength,
+                titles=r.titles,
+                evidence=evidence_text((j.title for j in r.jobs), r.sections, r.projects),
+                jobs=r.jobs,
             )
             for r in self.items.values()
             if everything
@@ -65,7 +71,11 @@ class FakeResumeRepository:
 
     async def set_tags(self, tags: list[ResumeTags]) -> None:
         for t in tags:
-            self.items[t.id] = self.items[t.id].model_copy(update=t.model_dump(exclude={"id"}))
+            # Validate like a stored round-trip would, so nested tags (titles) stay models.
+            item = self.items[t.id]
+            self.items[t.id] = type(item).model_validate(
+                item.model_dump() | t.model_dump(exclude={"id"})
+            )
 
 
 def new_resume(name: str = "Ada Lovelace", **fields: object) -> NewResume:

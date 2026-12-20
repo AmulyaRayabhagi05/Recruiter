@@ -9,7 +9,14 @@ from app.models.skill import (
     SkillSource,
 )
 from app.services.kb_core import core_skills
-from app.services.kb_service import KbService, parent_choices, usable_term
+from app.services.kb_service import (
+    KbService,
+    evidence,
+    parent_choices,
+    set_evidence,
+    split_known,
+    usable_term,
+)
 from tests.fakes.fake_resume_repository import FakeResumeRepository, new_resume
 from tests.fakes.fake_skill_repository import (
     FakeKbCandidateRepository,
@@ -222,3 +229,81 @@ async def test_null_proposer_proposes_nothing() -> None:
     from app.adapters.null_skill_proposer import NullSkillProposer
 
     assert await NullSkillProposer().propose(["x"], {"cloud": "Cloud"}) == {}
+
+
+async def test_read_query_finds_skills_in_order_and_keeps_other_words(kb: KbService) -> None:
+    skills, words = await kb.read_query("Senior Amazon Web Services and k8s engineer")
+    assert [s.id for s in skills] == ["aws", "kubernetes"]  # longest phrase, query order
+    assert words == ["senior", "and", "engineer"]
+    assert await kb.read_query("") == ([], [])
+
+
+async def test_lookup_keys_by_term(kb: KbService) -> None:
+    found = await kb.lookup(["AWS", "K8s", "unknown thing"])
+    assert {k: s.id for k, s in found.items()} == {"aws": "aws", "k8s": "kubernetes"}
+
+
+async def test_tag_records_which_skills_the_work_shows(kb: KbService) -> None:
+    resume = new_resume(
+        skills=["Python", "AWS", "Go", "Kubernetes"],
+        jobs=[{"company": "A", "title": "Python Developer"}],
+        sections={"experience": "Ran k8s clusters on Amazon Web Services."},
+        projects=[{"name": "Tool", "skills": ["Docker"]}],
+    )
+    tagged = await kb.tag(resume)
+    # Go is only listed: no evidence. Docker came from a project, so it counts.
+    assert tagged.evidenced_skills == ["python", "aws", "kubernetes", "docker"]
+    assert "go" in tagged.skills and "go" not in tagged.evidenced_skills
+    assert "cloud" in tagged.evidenced_ancestors
+    assert tagged.category_strength["cloud"] == 2  # aws and kubernetes
+
+
+def test_evidence_ignores_single_letters_and_needs_whole_words() -> None:
+    skills = {s.id: s for s in core_skills().values()}
+    shown, _, strength = evidence([skills["java"], skills["go"]], "Used javascript. Plan C.")
+    assert shown == [] and strength == {}
+
+
+async def test_retag_recomputes_evidence(kb: KbService, resumes: FakeResumeRepository) -> None:
+    resume = new_resume(skills=["aws"], sections={"experience": "Built on AWS."})
+    [rid] = await resumes.insert_many([resume])
+    assert await kb.retag() == 1
+    assert resumes.items[rid].evidenced_skills == ["aws"]
+    assert resumes.items[rid].category_strength == {"cloud": 1}
+
+
+async def test_categories_in_reads_job_titles(kb: KbService) -> None:
+    found = await kb.categories_in(["Cloud Engineer", "Kubernetes Admin", "Chef", "Cloud Engineer"])
+    assert found == {
+        "Cloud Engineer": {"cloud"},
+        "Kubernetes Admin": {"devops", "cloud"},
+        "Chef": set(),
+    }
+
+
+def test_split_known_and_set_evidence() -> None:
+    aws = core_skills()["aws"]
+    unmapped, direct = split_known(["aws", "quarkus", "quarkus"], ["aws"], {"aws": aws})
+    assert unmapped == ["quarkus"] and [s.id for s in direct] == ["aws", "aws"]
+
+    resume = new_resume()
+    set_evidence(resume, direct, shown=[aws])  # a project skill counts without text
+    assert resume.evidenced_skills == ["aws"] and "cloud" in resume.evidenced_ancestors
+
+
+async def test_tag_and_retag_keep_titles_by_recency(
+    kb: KbService, resumes: FakeResumeRepository
+) -> None:
+    jobs = [
+        {"company": "A", "title": "Java Developer", "start": "2015-01-01", "end": "2018-01-01"},
+        {"company": "B", "title": "Cloud Engineer", "start": "2021-01-01"},  # current
+        {"company": "C", "title": "Kubernetes Admin", "start": "2018-02-01", "end": "2020-12-01"},
+    ]
+    tagged = await kb.tag(new_resume(jobs=jobs))
+    assert (tagged.titles.now, tagged.titles.before) == ("Cloud Engineer", "Kubernetes Admin")
+    assert tagged.titles.older == ["Java Developer"]
+    assert tagged.titles.now_categories == ["cloud"]
+
+    [rid] = await resumes.insert_many([new_resume(jobs=jobs)])  # stored before titles existed
+    assert await kb.retag() == 1
+    assert resumes.items[rid].titles == tagged.titles

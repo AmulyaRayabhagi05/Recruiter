@@ -115,11 +115,11 @@ The client gets an answer in milliseconds (`202`). The slow work (LLM, about 1�
 
 ```mermaid
 flowchart TB
-    Q[GET /api/v1/search?...] --> T{search type}
+    Q[search request] --> T{search type}
 
     T -->|id| ID[_id / external_id index lookup]
     T -->|similar| SIM[load resume vector → $vectorSearch]
-    T -->|keyword| KW[KB alias map: expand terms<br/>→ Atlas Search compound<br/>must: exact company/title/skill<br/>should: fuzzy text + synonyms<br/>facets: categories]
+    T -->|keyword| KW[POST /search/keyword<br/>KB reads skills in the query<br/>→ Atlas Search compound<br/>filter: skills, categories, exact company/title, years…<br/>should: text + KB synonyms, fuzzy, skill boosts<br/>+ $searchMeta facets · highlights · match %]
     T -->|nlp| N1[embed query in-process]
     N1 --> N2[$vectorSearch HNSW<br/>with pre-filters]
     N1 -.parallel.-> N3[keyword branch as above]
