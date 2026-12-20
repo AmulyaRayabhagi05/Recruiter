@@ -70,3 +70,6 @@ One dated line per step. Newest at the bottom.
 - 2026-12-20: Phrase reading (`query_phrases.py`): years, places (checked against real locations), certificates (via the KB), seniority bands. `POST /search/nlp` and `POST /resumes/{id}/similar`. Fixed: phrases read as filters weren't reaching the search plan at first (caught on real data).
 - 2026-12-20: Relevance eval: 30 generated queries, mean precision@10 0.88 with bge-small (target 0.8). Weak spots are role-named categories ("devops engineer in denver"); a 30/30 skills/title split measured 0.93, left for the user to decide. NLP p95 161-202 ms, similar 170 ms. Gate: PASS.
 - 2026-12-20: Meaning reads the work: the embedded text is headline, summary, experience bullets, projects and certificates (the skills list is dropped). Vectors are tagged `model#text-v2`, so the backfill redoes v1 vectors. Weights stay skills 40 / title 20 (user).
+
+## Phase 8: Scale + quality (`feature/8-benchmarks`)
+- 2026-12-20: Phase 7 merged into mock (PR #7). Branch `feature/8-benchmarks` created from mock.
