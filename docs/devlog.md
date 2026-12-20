@@ -57,3 +57,4 @@ One dated line per step. Newest at the bottom.
 - 2026-12-19: Search benchmark at 11k: highlighting 16 fields doubled latency; now only section text is highlighted. Whole keyword search p95 is 40-93 ms (target 150).
 - 2026-12-19: Review feedback. Deleted the old `job_portal_mongo-data` volume after checking a copy: it held only Mongo system databases (logs), no app data. Compose Atlas Local runs on 27018.
 - 2026-12-19: Match % is now ATS-style (skills 40, title 20, experience 20, keywords 10, certifications 5, requirements 5). A skill counts only with evidence in jobs, experience or projects. Filter-only browsing is ranked by fit and scored. Existing data needs `import_kb --retag` for evidence.
+- 2026-12-19: Relevance results are now ordered by match % (the best 60 are scored and sorted per page), so a lower % never sits above a higher one. A 100-row window broke the 150 ms target; 60 keeps p95 at ~133 ms.

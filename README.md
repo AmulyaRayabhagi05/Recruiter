@@ -6,7 +6,7 @@ Search about 11k PDF resumes three ways:
 - **NLP / intent**: understands meaning, so a search for **cloud** also finds a resume that only says **AWS**.
 - **ID**: open a resume by ID, or find resumes **similar** to it.
 
-Every search can be narrowed with filters (skills, category, years of experience, company, title, location, education, certifications, languages, date). Every result shows an ATS-style **match %** with a breakdown (skills used at work, title, experience, keywords, certifications, requirements; a skill only in the skills list earns nothing) and highlights where it matched, and each resume lists **similar candidates**.
+Every search can be narrowed with filters (skills, category, years of experience, company, title, location, education, certifications, languages, date). Every result shows an ATS-style **match %** with a breakdown (skills used at work, title, experience, keywords, certifications, requirements; a skill only in the skills list earns nothing). Relevance results are listed highest % first and highlights where it matched, and each resume lists **similar candidates**.
 
 **Bonus:** paste a **job description** to get candidates ranked by match %, with what's missing ("missing: Kubernetes"), and pick them into a shortlist.
 
