@@ -5,12 +5,23 @@ tests and by the index benchmark, so there is only one definition to keep right.
 Each index exists for a specific query; the comment names it.
 """
 
+import asyncio
 import logging
+import time
 
 from pymongo import ASCENDING, DESCENDING, IndexModel
 from pymongo.asynchronous.database import AsyncDatabase
+from pymongo.errors import OperationFailure
+from pymongo.operations import SearchIndexModel
 
-from app.repositories.mongo import INGEST_JOBS, KB_CANDIDATES, RESUMES, SKILLS, Document
+from app.repositories.mongo import (
+    INGEST_JOBS,
+    KB_CANDIDATES,
+    KB_SYNONYMS,
+    RESUMES,
+    SKILLS,
+    Document,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -73,3 +84,137 @@ async def ensure_indexes(db: AsyncDatabase[Document]) -> list[str]:
         logger.info("indexes.ensured", extra={"collection": collection, "indexes": created})
         names += created
     return names
+
+
+# --- Atlas Search (keyword search, facets, highlights) ---
+
+RESUME_SEARCH_INDEX = "resume_search"
+KB_SYNONYM_MAPPING = "kb"  # k8s <-> kubernetes, from the knowledge base (kb_synonyms)
+
+TEXT = {"type": "string"}  # lucene.standard: words, any case
+# Exact values (filters, facets) in any case. `token` + lowercase (vs a keyword analyzer):
+# the same field serves `equals`/`in` filters and facet counts.
+EXACT = {"type": "token", "normalizer": "lowercase"}
+ID = {"type": "token"}  # KB ids are already lower-case
+
+
+def _doc(**fields: object) -> Document:
+    return {"type": "document", "fields": fields}
+
+
+# dynamic: False (vs indexing everything): only these fields are searchable, so contact
+# details and the embedding never enter the search index, and the index stays small.
+RESUME_SEARCH_DEFINITION: Document = {
+    "mappings": {
+        "dynamic": False,
+        "fields": {
+            "name": TEXT,
+            "headline": TEXT,
+            "summary": TEXT,
+            "location": [TEXT, EXACT],
+            "years_experience": {"type": "number"},
+            "updated_at": {"type": "date"},
+            "skills": ID,
+            "skill_ancestors": ID,
+            "skill_categories": ID,
+            "unmapped_skills": ID,
+            "jobs": _doc(company=[TEXT, EXACT], title=[TEXT, EXACT]),
+            "certifications": _doc(name=[TEXT, EXACT], skills=ID),
+            "projects": _doc(name=TEXT, description=TEXT),
+            "languages": _doc(language=EXACT),
+            "education": _doc(school=TEXT, degree=TEXT, field=TEXT),
+            "sections": _doc(
+                **{s: TEXT for s in ("summary", "experience", "education", "skills")},
+                **{s: TEXT for s in ("projects", "certifications", "languages", "other")},
+            ),
+        },
+    },
+    "synonyms": [
+        {
+            "name": KB_SYNONYM_MAPPING,
+            "analyzer": "lucene.standard",
+            "source": {"collection": KB_SYNONYMS},
+        }
+    ],
+}
+
+SEARCH_INDEXES = {
+    RESUMES: [SearchIndexModel(definition=RESUME_SEARCH_DEFINITION, name=RESUME_SEARCH_INDEX)],
+}
+
+SEARCH_NOT_ENABLED = 31082  # plain MongoDB (no Atlas Search), e.g. a local mongod
+
+
+def contains(actual: object, wanted: object) -> bool:
+    """True if `actual` has everything in `wanted`. Atlas echoes a stored definition with
+    its defaults filled in (indexOptions, norms, ...), so equality would always differ.
+    Trade-off: a field *removed* from our definition isn't noticed; drop the index by hand."""
+    if isinstance(wanted, dict):
+        return isinstance(actual, dict) and all(
+            k in actual and contains(actual[k], v) for k, v in wanted.items()
+        )
+    if isinstance(wanted, list):
+        return (
+            isinstance(actual, list)
+            and len(actual) == len(wanted)
+            and all(any(contains(a, w) for a in actual) for w in wanted)
+        )
+    return actual == wanted
+
+
+async def ensure_search_indexes(db: AsyncDatabase[Document]) -> list[str]:
+    """Create missing search indexes and update changed ones; returns their names.
+
+    Atlas builds them in the background (seconds for 11k resumes), so this returns before
+    they are queryable. On a MongoDB without Atlas Search it logs a warning and returns
+    nothing: the rest of the app still works, and keyword search answers 502."""
+    changed: list[str] = []
+    try:
+        for collection, models in SEARCH_INDEXES.items():
+            changed += await _ensure_search(db, collection, models)
+    except OperationFailure as exc:
+        if exc.code != SEARCH_NOT_ENABLED:
+            raise
+        logger.warning("search.indexes_unavailable", extra={"reason": "atlas_search_missing"})
+        return []
+    logger.info("search.indexes_ensured", extra={"changed": changed})
+    return changed
+
+
+async def _ensure_search(
+    db: AsyncDatabase[Document], collection: str, models: list[SearchIndexModel]
+) -> list[str]:
+    col = db[collection]
+    existing = {ix["name"]: ix async for ix in await col.list_search_indexes()}
+    changed: list[str] = []
+    for model in models:
+        name, definition = model.document["name"], model.document["definition"]
+        current = existing.get(name)
+        if current is None:
+            await col.create_search_index(model)
+        elif not contains(current.get("latestDefinition"), definition):
+            await col.update_search_index(name, definition)
+        else:
+            continue
+        changed.append(name)
+    return changed
+
+
+async def wait_until_searchable(db: AsyncDatabase[Document], count: int, timeout_s: float) -> None:
+    """Wait until the resume search index is queryable and holds `count` resumes.
+
+    Atlas Search builds in the background and trails writes by about a second, so the
+    benchmark and the tests call this before searching. Raises TimeoutError."""
+    col = db[RESUMES]
+    # count "total": the default "lowerBound" stops counting exactly at 1,000.
+    exists = {"exists": {"path": "name"}, "count": {"type": "total"}}
+    stage = {"$searchMeta": {"index": RESUME_SEARCH_INDEX, **exists}}
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        indexes = [ix async for ix in await col.list_search_indexes(RESUME_SEARCH_INDEX)]
+        if indexes and indexes[0].get("queryable"):
+            meta = [m async for m in await col.aggregate([stage])]
+            if meta and meta[0]["count"]["total"] == count:
+                return
+        await asyncio.sleep(0.5)
+    raise TimeoutError(f"search index did not reach {count} resumes in {timeout_s:.0f}s")

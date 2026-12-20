@@ -1,4 +1,4 @@
-"""Create every index (idempotent). The app also does this at startup.
+"""Create every index, search indexes included (idempotent). The app also does this at startup.
 
 python -m scripts.create_indexes                 # local / whatever .env points to
 python -m scripts.create_indexes --allow-cloud   # Atlas cloud
@@ -8,7 +8,7 @@ import argparse
 import asyncio
 
 from app.core.logging import configure_logging
-from app.repositories.indexes import ensure_indexes
+from app.repositories.indexes import ensure_indexes, ensure_search_indexes
 from scripts.db_target import add_target_args, open_db
 
 
@@ -16,6 +16,7 @@ async def main(args: argparse.Namespace) -> None:
     client, db = open_db(args)
     try:
         await ensure_indexes(db)
+        await ensure_search_indexes(db)
     finally:
         await client.close()
 
