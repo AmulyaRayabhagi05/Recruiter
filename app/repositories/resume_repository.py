@@ -13,6 +13,7 @@ from app.core.errors import ConflictError
 from app.interfaces.resume_repository import PageKey
 from app.models.resume import (
     CURRENT_SCHEMA_VERSION,
+    Job,
     NewResume,
     Project,
     Resume,
@@ -142,19 +143,21 @@ TAG_FIELDS = {
     "evidenced_skills": 1,
     "evidenced_ancestors": 1,
     "category_strength": 1,
+    "titles": 1,
 }
-# Only what evidence is computed from (not the whole resume).
-EVIDENCE_FIELDS = {"jobs.title": 1, "sections.experience": 1, "sections.projects": 1, "projects": 1}
+# Only what evidence and title levels are computed from (not the whole resume).
+EVIDENCE_FIELDS = {"jobs": 1, "sections.experience": 1, "sections.projects": 1, "projects": 1}
 
 
 def to_tags(doc: Document) -> ResumeTags:
     sections = doc.pop("sections", None)
+    jobs = [Job.model_validate(j) for j in doc.pop("jobs", [])]
     text = evidence_text(
-        (j.get("title", "") for j in doc.pop("jobs", [])),
+        (j.title for j in jobs),
         ResumeSections.model_validate(sections) if sections else None,
         (Project.model_validate(p) for p in doc.pop("projects", [])),
     )
-    return ResumeTags(id=str(doc.pop("_id")), **doc, evidence=text)
+    return ResumeTags(id=str(doc.pop("_id")), **doc, evidence=text, jobs=jobs)
 
 
 def tags_filter(skill_ids: list[str] | None, unmapped: list[str] | None) -> Document:

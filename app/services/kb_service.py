@@ -25,7 +25,13 @@ from app.core.limits import (
 from app.interfaces.resume_repository import ResumeRepository
 from app.interfaces.skill_proposer import SkillProposer
 from app.interfaces.skill_repository import KbCandidateRepository, SkillRepository
-from app.models.resume import Certification, NewResume, ResumeTags, evidence_text
+from app.models.resume import (
+    Certification,
+    NewResume,
+    ResumeTags,
+    evidence_text,
+    title_levels,
+)
 from app.models.skill import (
     AcceptCandidate,
     CandidateStatus,
@@ -76,7 +82,12 @@ def tag_certifications(
     return all_hits
 
 
-def retagged(row: ResumeTags, by_id: dict[str, Skill], by_term: dict[str, Skill]) -> ResumeTags:
+def retagged(
+    row: ResumeTags,
+    by_id: dict[str, Skill],
+    by_term: dict[str, Skill],
+    title_categories: dict[str, set[str]],
+) -> ResumeTags:
     """One resume's tags recomputed against the current KB."""
     skills = [by_id[i] for i in row.skills if i in by_id]
     skills += [by_term[t] for t in row.unmapped_skills if t in by_term]
@@ -92,6 +103,7 @@ def retagged(row: ResumeTags, by_id: dict[str, Skill], by_term: dict[str, Skill]
         evidenced_skills=shown,
         evidenced_ancestors=shown_ancestors,
         category_strength=strength,
+        titles=title_levels(row.jobs, title_categories),
     )
 
 
@@ -137,6 +149,13 @@ def split_known(
     return unmapped, [found[k] for k in [*listed, *cert_hits] if k in found]
 
 
+def categories_named(grams: dict[str, list[str]], found: dict[str, Skill]) -> dict[str, set[str]]:
+    """Categories of the known skills among each text's word groups (`grams`)."""
+    return {
+        t: {c for g in gs if g in found for c in found[g].categories} for t, gs in grams.items()
+    }
+
+
 def set_evidence(resume: NewResume, direct: list[Skill], shown: list[Skill]) -> None:
     """Fill the resume's evidence fields from its jobs, experience and projects."""
     text = evidence_text((j.title for j in resume.jobs), resume.sections, resume.projects)
@@ -176,6 +195,8 @@ class KbService:
         resume.unmapped_skills = unmapped
         # Project skills are evidence too: they come from the projects section.
         set_evidence(resume, direct, [found[k] for k in from_projects if k in found])
+        titles = await self.categories_in([j.title for j in resume.jobs])
+        resume.titles = title_levels(resume.jobs, titles)
         await self._candidates.record(unmapped)
         logger.info("kb.tagged", extra={"skills": len(resume.skills), "unmapped": len(unmapped)})
         return resume
@@ -224,9 +245,7 @@ class KbService:
         found = await self._current(
             await self._skills.find_by_terms(unique(chain.from_iterable(grams.values())))
         )
-        return {
-            t: {c for g in gs if g in found for c in found[g].categories} for t, gs in grams.items()
-        }
+        return categories_named(grams, found)
 
     async def get_skill(self, skill_id: str) -> Skill:
         skill = (await self._skills.get_many([skill_id])).get(skill_id)
@@ -352,7 +371,8 @@ class KbService:
         by_id = await self._skills.get_many(unique(i for r in rows for i in r.skills))
         terms = unique(t for r in rows for t in r.unmapped_skills)
         by_term = await self._current(await self._skills.find_by_terms(terms))
-        updates = [retagged(row, by_id, by_term) for row in rows]
+        titles = await self.categories_in([j.title for r in rows for j in r.jobs])
+        updates = [retagged(row, by_id, by_term, titles) for row in rows]
         await self._resumes.set_tags(updates)
         return len(updates)
 

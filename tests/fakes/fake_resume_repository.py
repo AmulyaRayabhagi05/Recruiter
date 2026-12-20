@@ -59,7 +59,9 @@ class FakeResumeRepository:
                 evidenced_skills=r.evidenced_skills,
                 evidenced_ancestors=r.evidenced_ancestors,
                 category_strength=r.category_strength,
+                titles=r.titles,
                 evidence=evidence_text((j.title for j in r.jobs), r.sections, r.projects),
+                jobs=r.jobs,
             )
             for r in self.items.values()
             if everything
@@ -69,7 +71,11 @@ class FakeResumeRepository:
 
     async def set_tags(self, tags: list[ResumeTags]) -> None:
         for t in tags:
-            self.items[t.id] = self.items[t.id].model_copy(update=t.model_dump(exclude={"id"}))
+            # Validate like a stored round-trip would, so nested tags (titles) stay models.
+            item = self.items[t.id]
+            self.items[t.id] = type(item).model_validate(
+                item.model_dump() | t.model_dump(exclude={"id"})
+            )
 
 
 def new_resume(name: str = "Ada Lovelace", **fields: object) -> NewResume:

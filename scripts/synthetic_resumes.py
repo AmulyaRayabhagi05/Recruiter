@@ -16,10 +16,12 @@ from app.models.resume import (
     Project,
     SpokenLanguage,
     evidence_text,
+    title_levels,
 )
-from app.models.skill import SkillKind
+from app.models.skill import Skill, SkillKind
 from app.services.kb_core import core_skills, tags_for
-from app.services.kb_service import evidence
+from app.services.kb_graph import ngram_keys
+from app.services.kb_service import categories_named, evidence, skill_terms
 from app.services.resume_parser import redact_contact, split_sections
 
 FIRST = [
@@ -145,6 +147,10 @@ def _skill_ids() -> list[str]:
     return sorted(i for i, s in core_skills().items() if s.kind is SkillKind.SKILL)
 
 
+def _core_by_term() -> dict[str, Skill]:
+    return {k: s for s in core_skills().values() for k in skill_terms(s)}
+
+
 def make_resume(rng: random.Random, n: int) -> NewResume:
     skills = rng.sample(_skill_ids(), rng.randint(3, 7))
     ancestors, categories = tags_for(skills)
@@ -199,8 +205,10 @@ def make_resume(rng: random.Random, n: int) -> NewResume:
     shown, shown_ancestors, strength = evidence(
         listed, text, always=[core_skills()[i] for i in project_skills]
     )
+    titles = {j.title: ngram_keys(j.title) for j in jobs}
     return resume.model_copy(
         update={
+            "titles": title_levels(jobs, categories_named(titles, _core_by_term())),
             "sections": sections,
             "evidenced_skills": shown,
             "evidenced_ancestors": shown_ancestors,

@@ -7,7 +7,7 @@ repository upgrades old versions on read so this model only ever sees the curren
 v1: identity, skills, jobs, education.
 v2: contact, certifications, projects, languages, raw section text, original file.
     (+ Phase 5: skill_ancestors, unmapped_skills, certification skills: additive with defaults.)
-    (+ Phase 6: evidenced_skills, evidenced_ancestors, category_strength: additive.)
+    (+ Phase 6: evidenced_skills, evidenced_ancestors, category_strength, titles: additive.)
 """
 
 from collections.abc import Iterable
@@ -23,6 +23,44 @@ class Job(BaseModel):
     title: str
     start: date | None = None
     end: date | None = None  # None = current job
+
+
+class TitleLevels(BaseModel):
+    """Job titles by recency and the KB categories they name, kept apart so search can
+    give the current job full title credit and older ones less (an ATS reads the current
+    title first). Computed at tagging from `jobs`."""
+
+    now: str | None = Field(None, description="Current or most recent job title")
+    before: str | None = Field(None, description="The job before that")
+    older: list[str] = []
+    now_categories: list[str] = Field([], description='e.g. "Security Analyst" -> security')
+    before_categories: list[str] = []
+    older_categories: list[str] = []
+
+
+def by_recency(jobs: Iterable[Job]) -> list[Job]:
+    """Current jobs first, then by end and start date, latest first."""
+    return sorted(
+        jobs, key=lambda j: (j.end is None, j.end or date.min, j.start or date.min), reverse=True
+    )
+
+
+def title_levels(jobs: Iterable[Job], categories: dict[str, set[str]]) -> TitleLevels:
+    """Titles by recency, with the categories each names (`categories` maps a title to
+    them, from the KB)."""
+    titles = [j.title for j in by_recency(jobs)]
+
+    def cats(some: list[str]) -> list[str]:
+        return sorted({c for t in some for c in categories.get(t, set())})
+
+    return TitleLevels(
+        now=titles[0] if titles else None,
+        before=titles[1] if len(titles) > 1 else None,
+        older=titles[2:],
+        now_categories=cats(titles[:1]),
+        before_categories=cats(titles[1:2]),
+        older_categories=cats(titles[2:]),
+    )
 
 
 class Education(BaseModel):
@@ -107,6 +145,9 @@ class NewResume(BaseModel):
     category_strength: dict[str, int] = Field(
         {}, description="Evidenced skills per category: how strongly the resume fits it"
     )
+    titles: TitleLevels = Field(
+        TitleLevels(), description="Job titles by recency, for title fit in the match %"
+    )
     jobs: list[Job] = []
     education: list[Education] = []
     # v2
@@ -142,8 +183,10 @@ class ResumeTags(BaseModel):
     evidenced_skills: list[str] = []
     evidenced_ancestors: list[str] = []
     category_strength: dict[str, int] = {}
-    # Read to recompute evidence; never written back.
+    titles: TitleLevels = TitleLevels()
+    # Read to recompute evidence and titles; never written back.
     evidence: str = Field("", exclude=True)
+    jobs: list[Job] = Field([], exclude=True)
 
 
 def evidence_text(

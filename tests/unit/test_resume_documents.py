@@ -87,3 +87,14 @@ def test_page_after_filter_uses_tie_breaker() -> None:
             {"updated_at": NOW, "_id": {"$lt": ObjectId("b" * 24)}},
         ]
     }
+
+
+def test_title_levels_from_jobs() -> None:
+    from datetime import date
+
+    from app.models.resume import Job, title_levels
+
+    jobs = [Job(company="A", title="SRE", start=date(2020, 1, 1))]
+    assert title_levels([], {}).now is None
+    levels = title_levels(jobs, {"SRE": {"devops"}})
+    assert (levels.now, levels.before, levels.now_categories) == ("SRE", None, ["devops"])

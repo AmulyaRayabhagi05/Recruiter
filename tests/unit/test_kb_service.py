@@ -289,3 +289,21 @@ def test_split_known_and_set_evidence() -> None:
     resume = new_resume()
     set_evidence(resume, direct, shown=[aws])  # a project skill counts without text
     assert resume.evidenced_skills == ["aws"] and "cloud" in resume.evidenced_ancestors
+
+
+async def test_tag_and_retag_keep_titles_by_recency(
+    kb: KbService, resumes: FakeResumeRepository
+) -> None:
+    jobs = [
+        {"company": "A", "title": "Java Developer", "start": "2015-01-01", "end": "2018-01-01"},
+        {"company": "B", "title": "Cloud Engineer", "start": "2021-01-01"},  # current
+        {"company": "C", "title": "Kubernetes Admin", "start": "2018-02-01", "end": "2020-12-01"},
+    ]
+    tagged = await kb.tag(new_resume(jobs=jobs))
+    assert (tagged.titles.now, tagged.titles.before) == ("Cloud Engineer", "Kubernetes Admin")
+    assert tagged.titles.older == ["Java Developer"]
+    assert tagged.titles.now_categories == ["cloud"]
+
+    [rid] = await resumes.insert_many([new_resume(jobs=jobs)])  # stored before titles existed
+    assert await kb.retag() == 1
+    assert resumes.items[rid].titles == tagged.titles
