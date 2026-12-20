@@ -34,6 +34,10 @@ PEOPLE = [
         skills=["kubernetes", "aws", "python"],
         skill_ancestors=["devops", "cloud"],
         skill_categories=["cloud", "devops", "programming"],
+        # Evidence as tagging computes it: Kubernetes and AWS appear in the experience text.
+        evidenced_skills=["kubernetes", "aws"],
+        evidenced_ancestors=["devops", "cloud"],
+        category_strength={"cloud": 2, "devops": 1},
         jobs=[Job(company="Acme Corp", title="Platform Engineer")],
         languages=[SpokenLanguage(language="English"), SpokenLanguage(language="Spanish")],
         sections=ResumeSections(experience="Ran Kubernetes clusters on AWS for a fintech."),
@@ -45,6 +49,9 @@ PEOPLE = [
         skills=["aws-lambda"],
         skill_ancestors=["aws", "cloud"],
         skill_categories=["cloud"],
+        evidenced_skills=["aws-lambda"],
+        evidenced_ancestors=["aws", "cloud"],
+        category_strength={"cloud": 1},
         jobs=[Job(company="Beta LLC", title="Backend Developer")],
         languages=[SpokenLanguage(language="English")],
         sections=ResumeSections(experience="Built serverless functions with Lambda."),
@@ -88,10 +95,10 @@ async def test_kb_synonyms_ranking_and_explanations(service: SearchService) -> N
     assert hit.match and hit.match.total == 100
     assert hit.highlights[0].section == "experience" and "Kubernetes" in hit.highlights[0].hits
 
-    # Stated beats certified beats implied (the agreed "match, rank lower").
+    # ATS rule: used at work beats implied by work (Lambda) beats only certified.
     aws = await service.keyword(SearchRequest(q="aws"))
-    assert [h.name for h in aws.items] == ["Ada Direct", "Cy Certified", "Ben Implied"]
-    assert [h.match.total for h in aws.items if h.match] == [100, 100, 75]
+    assert [h.name for h in aws.items] == ["Ada Direct", "Ben Implied", "Cy Certified"]
+    assert [h.match.total for h in aws.items if h.match] == [100, 75, 50]
     assert aws.total == 3 and aws.understood.skills == ["aws"]
 
     typo = await service.keyword(SearchRequest(q="pythn"))  # fuzzy text, one edit away
@@ -115,16 +122,14 @@ async def test_filters_are_exact_and_case_insensitive(service: SearchService) ->
         "Cy Certified"
     ]
     assert await names(service, filters=f(min_years=5, max_years=10)) == ["Ada Direct"]
-    assert sorted(await names(service, filters=f(categories=["Cloud"]))) == [
-        "Ada Direct",
-        "Ben Implied",
-    ]
+    # Browsing a category ranks by fit: two cloud skills used at work beat one.
+    assert await names(service, filters=f(categories=["Cloud"])) == ["Ada Direct", "Ben Implied"]
     assert await names(service, filters=f(skills=["quarkus"])) == ["Cy Certified"]  # unmapped
-    # Required skill met three ways, ranked by how directly.
+    # Required skill met three ways, ranked by evidence like the query above.
     assert await names(service, filters=f(skills=["AWS"])) == [
         "Ada Direct",
-        "Cy Certified",
         "Ben Implied",
+        "Cy Certified",
     ]
 
 

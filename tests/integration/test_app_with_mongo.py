@@ -84,7 +84,12 @@ def test_upload_is_processed_by_the_worker_end_to_end(live_client: TestClient) -
     body = {"q": "python", "filters": {"skills": ["Amazon Web Services"]}}
     found = live_client.post("/api/v1/search/keyword", json=body).json()
     assert [h["id"] for h in found["items"]] == [job["resume_id"]]
-    assert found["items"][0]["match"]["total"] == 100 and "contact" not in found["items"][0]
+    # ATS rule: Python is credited through FastAPI in Projects (parent), AWS only through the
+    # certification, so neither earns full skill credit. Contact never leaves the repository.
+    match = found["items"][0]["match"]
+    vias = {m["skill"]: m["via"] for m in match["matched"]}
+    assert vias == {"python": "parent", "aws": "certified"} and match["total"] == 62
+    assert "contact" not in found["items"][0]
 
 
 def test_ready_reports_502_when_database_is_unreachable(monkeypatch: pytest.MonkeyPatch) -> None:
