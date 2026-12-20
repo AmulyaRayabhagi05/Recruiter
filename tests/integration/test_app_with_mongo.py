@@ -11,13 +11,14 @@ from pymongo import MongoClient
 
 from app.core.config import get_settings
 from app.main import create_app
+from app.repositories.indexes import wait_until_searchable
 from app.repositories.resume_repository import MongoResumeRepository
 from app.repositories.skill_repository import MongoSkillRepository
 from app.services.kb_core import core_skills
 from tests.fakes.fake_resume_repository import new_resume
 from tests.fakes.pdf_builder import build_pdf
 from tests.fakes.sample_resume import SAMPLE_TEXT
-from tests.integration.conftest import TEST_URI
+from tests.integration.conftest import SEARCH_WAIT_S, TEST_URI
 
 
 @pytest.fixture
@@ -76,6 +77,14 @@ def test_upload_is_processed_by_the_worker_end_to_end(live_client: TestClient) -
     assert live_client.get(f"/api/v1/resumes/{job['resume_id']}/file").content == pdf
     again = live_client.post("/api/v1/resumes", files={"file": ("copy.pdf", pdf)})
     assert again.status_code == 200 and again.json()["duplicate"] is True
+
+    # Searchable once Atlas Search catches up (the app created the index at startup).
+    db = live_client.app.state.db  # type: ignore[attr-defined]
+    live_client.portal.call(wait_until_searchable, db, 1, SEARCH_WAIT_S)  # type: ignore[union-attr]
+    body = {"q": "python", "filters": {"skills": ["Amazon Web Services"]}}
+    found = live_client.post("/api/v1/search/keyword", json=body).json()
+    assert [h["id"] for h in found["items"]] == [job["resume_id"]]
+    assert found["items"][0]["match"]["total"] == 100 and "contact" not in found["items"][0]
 
 
 def test_ready_reports_502_when_database_is_unreachable(monkeypatch: pytest.MonkeyPatch) -> None:
