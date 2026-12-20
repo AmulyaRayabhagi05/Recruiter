@@ -28,3 +28,12 @@ KB_MIN_CANDIDATE_COUNT = 2  # a term seen once is often a typo; wait for a secon
 KB_PROPOSE_BATCH = 20  # terms per LLM call: fewer calls under the free-tier limit
 MAX_TERM_LEN = 64  # longer "skills" are sentences, not terms
 MAX_TERM_WORDS = 5
+
+# --- search ---
+MAX_QUERY_LEN = 200  # a search box, not a document (job descriptions come in Phase 10)
+MAX_FILTER_VALUES = 20  # per filter: bounds the size of the search clause
+MAX_FILTER_VALUE_LEN = 100
+MAX_YEARS = 60
+MAX_CURSOR_LEN = 500
+MAX_HIGHLIGHTS = 3  # snippets per result: enough to see why it matched
+FACET_SIZE = 20  # buckets per facet
