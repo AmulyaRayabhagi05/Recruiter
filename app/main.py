@@ -50,7 +50,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.file_store = build_file_store(settings)
     try:
         await ensure_indexes(app.state.db)
-        await ensure_search_indexes(app.state.db)
+        await ensure_search_indexes(app.state.db, settings.embedding_dim)
     except PyMongoError:
         # Start anyway (vs crash): on the free tier Atlas may be waking up, and a crash
         # loop helps nobody. /health/ready reports the DB as down until it answers;

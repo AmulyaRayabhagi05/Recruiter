@@ -8,9 +8,11 @@ from pymongo.errors import OperationFailure
 from app.repositories.indexes import (
     RESUME_SEARCH_DEFINITION,
     RESUME_SEARCH_INDEX,
+    RESUME_VECTOR_INDEX,
     SEARCH_NOT_ENABLED,
     contains,
     ensure_search_indexes,
+    vector_definition,
     wait_until_searchable,
 )
 
@@ -61,19 +63,37 @@ def _db(col: _Col) -> Any:
     return {"resumes": col}
 
 
+BOTH = [RESUME_SEARCH_INDEX, RESUME_VECTOR_INDEX]
+CURRENT = [
+    {"name": RESUME_SEARCH_INDEX, "latestDefinition": RESUME_SEARCH_DEFINITION},
+    {"name": RESUME_VECTOR_INDEX, "latestDefinition": vector_definition(384)},
+]
+
+
 async def test_creates_missing_then_leaves_an_unchanged_index_alone() -> None:
     col = _Col([])
-    assert await ensure_search_indexes(_db(col)) == [RESUME_SEARCH_INDEX]
-    assert len(col.created) == 1
-    same = _Col([{"name": RESUME_SEARCH_INDEX, "latestDefinition": RESUME_SEARCH_DEFINITION}])
+    assert await ensure_search_indexes(_db(col)) == BOTH
+    assert [m.document.get("type") for m in col.created] == [None, "vectorSearch"]
+    same = _Col(CURRENT)
     assert await ensure_search_indexes(_db(same)) == []
     assert same.created == [] and same.updated == []
 
 
 async def test_updates_a_changed_definition() -> None:
-    col = _Col([{"name": RESUME_SEARCH_INDEX, "latestDefinition": {"mappings": {}}}])
-    assert await ensure_search_indexes(_db(col)) == [RESUME_SEARCH_INDEX]
-    assert col.updated == [RESUME_SEARCH_INDEX]
+    col = _Col([CURRENT[0], {"name": RESUME_VECTOR_INDEX, "latestDefinition": {"fields": []}}])
+    assert await ensure_search_indexes(_db(col), dim=768) == [RESUME_VECTOR_INDEX]
+    assert col.updated == [RESUME_VECTOR_INDEX]
+
+
+def test_vector_index_has_the_model_size_and_the_id_filters() -> None:
+    fields = vector_definition(384)["fields"]
+    assert fields[0] == {
+        "type": "vector",
+        "path": "embedding",
+        "numDimensions": 384,
+        "similarity": "cosine",
+    }
+    assert {"type": "filter", "path": "skill_categories"} in fields
 
 
 async def test_plain_mongodb_without_search_is_tolerated() -> None:
