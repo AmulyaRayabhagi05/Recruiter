@@ -57,8 +57,14 @@ async def get_resume(
     response_class=Response,
     responses={200: {"content": {PDF_CONTENT_TYPE: {}}}} | problem_responses(404, 422),
 )
-async def download_resume_file(service: Service, resume_id: ResumeId) -> Response:
+async def download_resume_file(
+    service: Service,
+    resume_id: ResumeId,
+    inline: Annotated[bool, Query(description="Show in the browser, not download")] = False,
+) -> Response:
     meta, data = await service.get_file(resume_id)
-    # RFC 6266 filename*: safe for any characters in the uploaded name.
-    disposition = f"attachment; filename*=UTF-8''{quote(meta.filename)}"
+    # RFC 6266 filename*: safe for any characters in the uploaded name. `inline` lets the
+    # UI show the PDF in its preview; the default stays a download.
+    kind = "inline" if inline else "attachment"
+    disposition = f"{kind}; filename*=UTF-8''{quote(meta.filename)}"
     return Response(data, media_type=PDF_CONTENT_TYPE, headers={"Content-Disposition": disposition})

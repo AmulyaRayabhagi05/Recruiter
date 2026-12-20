@@ -355,6 +355,18 @@
               "pattern": "^[0-9a-f]{24}$",
               "title": "Resume Id"
             }
+          },
+          {
+            "name": "inline",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Show in the browser, not download",
+              "default": false,
+              "title": "Inline"
+            },
+            "description": "Show in the browser, not download"
           }
         ],
         "responses": {
@@ -1633,6 +1645,15 @@
               }
             ],
             "title": "End"
+          },
+          "bullets": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Bullets",
+            "description": "What was done in this job, as written",
+            "default": []
           }
         },
         "type": "object",

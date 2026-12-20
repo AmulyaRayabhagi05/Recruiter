@@ -8,6 +8,7 @@ v1: identity, skills, jobs, education.
 v2: contact, certifications, projects, languages, raw section text, original file.
     (+ Phase 5: skill_ancestors, unmapped_skills, certification skills: additive with defaults.)
     (+ Phase 6: evidenced_skills, evidenced_ancestors, category_strength, titles: additive.)
+    (+ Phase 9: job bullets, so the UI can show what was done in each job: additive.)
 """
 
 from collections.abc import Iterable
@@ -23,6 +24,7 @@ class Job(BaseModel):
     title: str
     start: date | None = None
     end: date | None = None  # None = current job
+    bullets: list[str] = Field([], description="What was done in this job, as written")
 
 
 class TitleLevels(BaseModel):

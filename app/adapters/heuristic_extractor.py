@@ -27,6 +27,7 @@ _EDU = re.compile(r"^(?:(\w+)\s+)?(.+?),\s*(.+?),\s*(\d{4})\s*$")
 _YEAR_SUFFIX = re.compile(r"\s*\((\d{4})\)\s*$")
 _LANG = re.compile(r"^([A-Za-z ]+?)\s*(?:\(([^)]+)\))?$")
 _LOCATION = re.compile(r"^[A-Z][A-Za-z .]+,\s*[A-Z]{2}$|^Remote$")
+_BULLET = re.compile(r"^[-•*·]\s+(.+)$")
 _SKILL_SEPARATORS = re.compile(r"[,;|•·\n]+")
 _TODAY = date(2026, 12, 1)  # fixed "now" keeps years_experience deterministic in tests
 
@@ -42,13 +43,17 @@ def _lines(text: str | None) -> list[str]:
 
 
 def parse_jobs(text: str | None) -> list[Job]:
-    jobs = []
+    """Jobs from "Title, Company, Jan 2020 - Present" lines; the bullet lines under one
+    ("- ...", "• ...") are its bullets."""
+    jobs: list[Job] = []
     for line in _lines(text):
         if m := _JOB.match(line):
             title, company, sm, sy, em, ey = m.groups()
             jobs.append(
                 Job(title=title, company=company, start=_to_date(sm, sy), end=_to_date(em, ey))
             )
+        elif jobs and (b := _BULLET.match(line)):
+            jobs[-1].bullets.append(b.group(1))
     return jobs
 
 

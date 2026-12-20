@@ -134,6 +134,10 @@ def test_download_original_pdf(
     assert res.headers["content-disposition"] == (
         "attachment; filename*=UTF-8''Jane%20Doe%20%28CV%29.pdf"
     )
+    # inline: shown in the browser (the UI's preview), same file and name.
+    shown = client.get(f"/api/v1/resumes/{rid}/file?inline=true")
+    assert shown.content == PDF
+    assert shown.headers["content-disposition"].startswith("inline; filename*=")
 
 
 def test_download_without_file_is_404(client: TestClient, resumes: FakeResumeRepository) -> None:
