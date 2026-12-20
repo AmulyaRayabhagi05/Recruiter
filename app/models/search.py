@@ -161,6 +161,11 @@ class SearchPage(BaseModel):
     next_cursor: str | None = None
     total: int | None = Field(None, description="All matching resumes. First page only")
     facets: Facets | None = Field(None, description="First page only")
+    ranked_top: int | None = Field(
+        None,
+        description="Set when results are ordered by match %: they are the best this-many "
+        "matches, highest % first. Narrow the search to see others",
+    )
     understood: QueryUnderstanding
 
 

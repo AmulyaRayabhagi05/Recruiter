@@ -2523,6 +2523,18 @@
             ],
             "description": "First page only"
           },
+          "ranked_top": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ranked Top",
+            "description": "Set when results are ordered by match %: they are the best this-many matches, highest % first. Narrow the search to see others"
+          },
           "understood": {
             "$ref": "#/components/schemas/QueryUnderstanding"
           }

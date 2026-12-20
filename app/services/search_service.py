@@ -7,12 +7,15 @@ KB synonyms), and the hits come back as highlights showing where it matched.
 
 import asyncio
 import logging
+import re
 import time
 
-from app.core.limits import MAX_HIGHLIGHTS
+from app.core.errors import InputValidationError
+from app.core.limits import MAX_HIGHLIGHTS, RANK_WINDOW
 from app.interfaces.search_repository import SearchRepository
 from app.models.search import (
     Facets,
+    MatchScore,
     QueryUnderstanding,
     SearchFilters,
     SearchHit,
@@ -21,6 +24,7 @@ from app.models.search import (
     SearchRequest,
     SearchRow,
     SkillFilter,
+    SortOrder,
 )
 from app.models.skill import Skill, SkillKind
 from app.services.kb_graph import term_key
@@ -38,6 +42,7 @@ STOPWORDS = frozenset(
 )
 
 CARD_FIELDS = set(SearchHit.model_fields) - {"match", "highlights"}
+_RANK_CURSOR = re.compile(r"m(\d{1,4})")
 
 
 def exact(values: list[str]) -> list[str]:
@@ -49,12 +54,39 @@ def meaningful(words: list[str]) -> list[str]:
     return [w for w in words if w not in STOPWORDS]
 
 
-def to_hit(row: SearchRow, asked: Asked, title_categories: dict[str, set[str]]) -> SearchHit:
+def card(row: SearchRow, match: MatchScore | None) -> SearchHit:
     return SearchHit(
         **row.model_dump(include=CARD_FIELDS),
-        match=match_score(asked, row, title_categories),
+        match=match,
         highlights=row.highlights[:MAX_HIGHLIGHTS],
     )
+
+
+def to_hit(row: SearchRow, asked: Asked, title_categories: dict[str, set[str]]) -> SearchHit:
+    return card(row, match_score(asked, row, title_categories))
+
+
+def by_match(plan: SearchPlan, asked: Asked) -> bool:
+    """Relevance results are shown in match % order, so the list never reads 56% above
+    78%. Other sorts (newest, experience) keep their own order."""
+    return plan.sort is SortOrder.RELEVANCE and asked.asks_anything()
+
+
+def rank_offset(cursor: str | None) -> int:
+    """Where a match-ordered page starts. Its cursor is just an offset into the window."""
+    if cursor is None:
+        return 0
+    found = _RANK_CURSOR.fullmatch(cursor)
+    if found is None or int(found[1]) > RANK_WINDOW:
+        raise InputValidationError("Invalid cursor")
+    return int(found[1])
+
+
+def by_total(
+    scored: list[tuple[SearchRow, MatchScore | None]],
+) -> list[tuple[SearchRow, MatchScore | None]]:
+    """Highest % first. sorted() is stable, so equal % keep the engine's order."""
+    return sorted(scored, key=lambda pair: -(pair[1].total if pair[1] else 0))
 
 
 def filter_plan(f: SearchFilters, known: dict[str, Skill]) -> SearchPlan:
@@ -146,17 +178,17 @@ class SearchService:
         ] + filter_concepts(plan, known)
         asked = asked_of(plan, f, concepts, words)
 
-        rows, (total, facets) = await asyncio.gather(
-            self._repo.search(plan, request.limit + 1, request.cursor),
+        ranked = by_match(plan, asked)
+        page_of = self._ranked_page if ranked else self._engine_page
+        (items, next_cursor), (total, facets) = await asyncio.gather(
+            page_of(plan, asked, request),
             self._counts(plan, first_page=request.cursor is None),
         )
-        # One extra row tells us whether there is a next page, without counting.
-        page, has_more = rows[: request.limit], len(rows) > request.limit
-        title_categories = await self._title_categories(asked, page)
         logger.info(
             "search.keyword",
             extra={
-                "results": len(page),
+                "results": len(items),
+                "ranked": ranked,
                 "total": total,
                 "skills": len(skills),
                 "words": len(words),
@@ -165,12 +197,39 @@ class SearchService:
             },
         )
         return SearchPage(
-            items=[to_hit(row, asked, title_categories) for row in page],
-            next_cursor=page[-1].token if has_more else None,
+            items=items,
+            next_cursor=next_cursor,
             total=total,
             facets=facets,
+            ranked_top=RANK_WINDOW if ranked else None,
             understood=QueryUnderstanding(skills=[s.id for s in skills], words=words),
         )
+
+    async def _engine_page(
+        self, plan: SearchPlan, asked: Asked, request: SearchRequest
+    ) -> tuple[list[SearchHit], str | None]:
+        rows = await self._repo.search(plan, request.limit + 1, request.cursor)
+        # One extra row tells us whether there is a next page, without counting.
+        page, has_more = rows[: request.limit], len(rows) > request.limit
+        title_categories = await self._title_categories(asked, page)
+        hits = [to_hit(row, asked, title_categories) for row in page]
+        return hits, page[-1].token if has_more else None
+
+    async def _ranked_page(
+        self, plan: SearchPlan, asked: Asked, request: SearchRequest
+    ) -> tuple[list[SearchHit], str | None]:
+        """Score the engine's best RANK_WINDOW and serve them highest % first.
+
+        Scoring the window on every page (rather than caching it) keeps the service
+        stateless; the cost is measured in docs/indexing.md."""
+        start = rank_offset(request.cursor)
+        rows = await self._repo.search(plan, RANK_WINDOW, None)
+        title_categories = await self._title_categories(asked, rows)
+        ranked = by_total([(row, match_score(asked, row, title_categories)) for row in rows])
+        end = start + request.limit
+        # Cards (the costlier part) only for the page shown.
+        page = [card(row, match) for row, match in ranked[start:end]]
+        return page, f"m{end}" if end < len(ranked) else None
 
     async def _title_categories(self, asked: Asked, page: list[SearchRow]) -> dict[str, set[str]]:
         # Only when a category was asked for, and one KB lookup for the whole page.

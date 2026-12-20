@@ -1,6 +1,7 @@
 import pytest
 
-from app.core.limits import MAX_HIGHLIGHTS
+from app.core.errors import InputValidationError
+from app.core.limits import MAX_HIGHLIGHTS, RANK_WINDOW
 from app.models.search import SearchFilters, SearchRequest, SortOrder
 from app.services.kb_core import core_skills
 from app.services.kb_service import KbService
@@ -109,9 +110,10 @@ async def test_filter_skills_count_toward_the_match(
         row(3, skills=["aws"], unmapped_skills=["databricks"]),
     ]
     page = await service.keyword(SearchRequest(filters=SearchFilters(skills=["aws", "databricks"])))
-    scores = [h.match.skills if h.match else None for h in page.items]
-    assert scores == [38, 50, 0]  # implied 0.75 / used in a project 1.0 / only listed 0
-    assert page.items[0].match and page.items[0].match.matched[0].term == "AWS"
+    scores = {h.name: h.match.skills if h.match else None for h in page.items}
+    # used in a project 1.0 / implied 0.75 / only listed 0, shown highest first
+    assert list(scores.items()) == [("Person 2", 50), ("Person 1", 38), ("Person 3", 0)]
+    assert page.items[1].match and page.items[1].match.matched[0].term == "AWS"
 
 
 def test_query_plan_ranks_query_categories_and_required_skills() -> None:
@@ -120,3 +122,32 @@ def test_query_plan_ranks_query_categories_and_required_skills() -> None:
     plan = query_plan(request, [skills["cloud"]], {"python": skills["python"]})
     assert plan.text == "cloud" and plan.rank_categories == ["cloud"]
     assert plan.skills == ["cloud", "python"]
+
+
+async def test_relevance_results_are_ordered_by_match_across_pages(
+    service: SearchService, repo: FakeSearchRepository
+) -> None:
+    # The engine returns them weakest first; the recruiter sees the best % first.
+    repo.rows = [
+        row(1, skills=["aws"]),
+        row(2, cert_skills=["aws"]),
+        row(3, evidenced_ancestors=["aws"]),
+        row(4, evidenced_skills=["aws"]),
+    ]
+    request = SearchRequest(q="aws", limit=2)
+    first = await service.keyword(request)
+    second = await service.keyword(request.model_copy(update={"cursor": first.next_cursor}))
+    totals = [h.match.total for h in first.items + second.items if h.match]
+    assert totals == [100, 75, 50, 0] and first.ranked_top == RANK_WINDOW
+    assert first.next_cursor == "m2" and second.next_cursor is None
+    assert repo.calls == [(RANK_WINDOW, None)] * 2  # same window, scored the same way
+
+
+async def test_other_sorts_and_bad_rank_cursors(
+    service: SearchService, repo: FakeSearchRepository
+) -> None:
+    by_years = await service.keyword(SearchRequest(q="aws", sort=SortOrder.EXPERIENCE))
+    assert by_years.ranked_top is None and repo.calls == [(21, None)]
+    for cursor in ("tok1", "m", f"m{RANK_WINDOW + 1}"):
+        with pytest.raises(InputValidationError):
+            await service.keyword(SearchRequest(q="aws", cursor=cursor))

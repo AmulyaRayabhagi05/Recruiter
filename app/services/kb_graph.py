@@ -5,12 +5,16 @@ No I/O here, so the rules that every lookup depends on are tested in isolation.
 
 import re
 from collections import deque
+from functools import lru_cache
 
 from app.core.errors import InputValidationError
 
 _NOT_TERM = re.compile(r"[^a-z0-9+#.]+")
 
 
+# Cached: scoring a ranking window normalises the same titles and hit words hundreds of
+# times per search. Pure and bounded, so a stale or unbounded cache can't happen.
+@lru_cache(maxsize=8192)
 def term_key(text: str) -> str:
     """The form every term is matched in: lower case, punctuation (except + # .) as
     spaces, single spaces. "React.JS," -> "react.js", "C++" -> "c++", "Node  JS" -> "node js"."""
