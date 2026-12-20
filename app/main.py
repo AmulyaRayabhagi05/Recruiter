@@ -9,12 +9,12 @@ from fastapi import FastAPI
 from pymongo.errors import PyMongoError
 
 from app.adapters.factory import build_embedder, build_extractor, build_file_store
-from app.api.v1 import health_router, ingest_router, kb_router, resume_router
+from app.api.v1 import health_router, ingest_router, kb_router, resume_router, search_router
 from app.core.config import Settings, get_settings
 from app.core.errors import register_error_handlers
 from app.core.logging import configure_logging
 from app.core.middleware import register_request_middleware
-from app.repositories.indexes import ensure_indexes
+from app.repositories.indexes import ensure_indexes, ensure_search_indexes
 from app.repositories.ingest_job_repository import MongoIngestJobRepository
 from app.repositories.mongo import create_client, get_database
 from app.repositories.resume_repository import MongoResumeRepository
@@ -50,6 +50,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.file_store = build_file_store(settings)
     try:
         await ensure_indexes(app.state.db)
+        await ensure_search_indexes(app.state.db)
     except PyMongoError:
         # Start anyway (vs crash): on the free tier Atlas may be waking up, and a crash
         # loop helps nobody. /health/ready reports the DB as down until it answers;
@@ -78,6 +79,7 @@ def create_app() -> FastAPI:
     app.include_router(resume_router.router, prefix=API_V1_PREFIX)
     app.include_router(ingest_router.router, prefix=API_V1_PREFIX)
     app.include_router(kb_router.router, prefix=API_V1_PREFIX)
+    app.include_router(search_router.router, prefix=API_V1_PREFIX)
 
     logger.info(
         "app.started", extra={"env": settings.app_env.value, "version": settings.app_version}

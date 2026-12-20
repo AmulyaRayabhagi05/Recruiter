@@ -15,14 +15,17 @@ from app.core.errors import UnauthorizedError
 from app.interfaces.file_store import FileStore
 from app.interfaces.ingest_job_repository import IngestJobRepository
 from app.interfaces.resume_repository import ResumeRepository
+from app.interfaces.search_repository import SearchRepository
 from app.interfaces.skill_repository import KbCandidateRepository, SkillRepository
 from app.repositories.ingest_job_repository import MongoIngestJobRepository
 from app.repositories.mongo import Document, ping
 from app.repositories.resume_repository import MongoResumeRepository
+from app.repositories.search_repository import MongoSearchRepository
 from app.repositories.skill_repository import MongoKbCandidateRepository, MongoSkillRepository
 from app.services.ingest_service import IngestService
 from app.services.kb_service import KbService
 from app.services.resume_service import ResumeService
+from app.services.search_service import SearchService
 
 
 def get_database(request: Request) -> AsyncDatabase[Document]:
@@ -86,6 +89,19 @@ def get_kb_service(
     resumes: ResumeRepository = Depends(get_resume_repository),
 ) -> KbService:
     return KbService(skills, candidates, resumes)
+
+
+def get_search_repository(
+    db: AsyncDatabase[Document] = Depends(get_database),
+) -> SearchRepository:
+    return MongoSearchRepository(db)
+
+
+def get_search_service(
+    repo: SearchRepository = Depends(get_search_repository),
+    kb: KbService = Depends(get_kb_service),
+) -> SearchService:
+    return SearchService(repo, kb)
 
 
 def require_api_key(
