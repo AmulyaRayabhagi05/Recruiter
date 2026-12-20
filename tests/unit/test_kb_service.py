@@ -222,3 +222,15 @@ async def test_null_proposer_proposes_nothing() -> None:
     from app.adapters.null_skill_proposer import NullSkillProposer
 
     assert await NullSkillProposer().propose(["x"], {"cloud": "Cloud"}) == {}
+
+
+async def test_read_query_finds_skills_in_order_and_keeps_other_words(kb: KbService) -> None:
+    skills, words = await kb.read_query("Senior Amazon Web Services and k8s engineer")
+    assert [s.id for s in skills] == ["aws", "kubernetes"]  # longest phrase, query order
+    assert words == ["senior", "and", "engineer"]
+    assert await kb.read_query("") == ([], [])
+
+
+async def test_lookup_keys_by_term(kb: KbService) -> None:
+    found = await kb.lookup(["AWS", "K8s", "unknown thing"])
+    assert {k: s.id for k, s in found.items()} == {"aws": "aws", "k8s": "kubernetes"}

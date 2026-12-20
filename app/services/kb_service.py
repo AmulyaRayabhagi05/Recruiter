@@ -159,6 +159,23 @@ class KbService:
             raise NotFoundError(f"No skill known as {term!r}")
         return found[key]
 
+    async def lookup(self, terms: list[str]) -> dict[str, Skill]:
+        """Current skill for each term the KB knows, keyed by term key (one query)."""
+        return await self._current(await self._skills.find_by_terms(unique(map(term_key, terms))))
+
+    async def read_query(self, text: str) -> tuple[list[Skill], list[str]]:
+        """Known skills in free text (longest phrase wins, in order) and the leftover words.
+
+        "senior aws data engineer" -> ([aws, data], ["senior", "engineer"])."""
+        key = term_key(text)
+        grams = ngram_keys(key)
+        found = await self._current(await self._skills.find_by_terms(grams))
+        hits = _drop_contained([g for g in grams if g in found])
+        hits.sort(key=lambda g: f" {key} ".find(f" {g} "))
+        covered = {w for g in hits for w in g.split()}
+        skills = list({found[g].id: found[g] for g in hits}.values())
+        return skills, unique(w for w in key.split() if w not in covered)
+
     async def get_skill(self, skill_id: str) -> Skill:
         skill = (await self._skills.get_many([skill_id])).get(skill_id)
         if skill is None:
