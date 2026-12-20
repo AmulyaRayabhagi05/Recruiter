@@ -59,3 +59,7 @@ One dated line per step. Newest at the bottom.
 - 2026-12-19: Match % is now ATS-style (skills 40, title 20, experience 20, keywords 10, certifications 5, requirements 5). A skill counts only with evidence in jobs, experience or projects. Filter-only browsing is ranked by fit and scored. Existing data needs `import_kb --retag` for evidence.
 - 2026-12-19: Relevance results are now ordered by match % (the best 60 are scored and sorted per page), so a lower % never sits above a higher one. A 100-row window broke the 150 ms target; 60 keeps p95 at ~133 ms.
 - 2026-12-19: Replaced the scored window with an engine-computed match %: each part is constant-score clauses, so Atlas ranks by the % itself on every page; added `min_match`. Compared against scoring 60/300/500 in Python (docs/indexing.md): exact order at p95 ~120 ms vs 200-300 ms. Title fit now uses titles stored by recency (needs `import_kb --retag`).
+
+## Phase 7: NLP search (`feature/7-nlp-search`)
+
+- 2026-12-19: Phase 6 approved. PR #6 merged into `mock`. Branched `feature/7-nlp-search`. Starting with the NLP checkpoint questions.
