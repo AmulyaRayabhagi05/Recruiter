@@ -1,16 +1,23 @@
 """The helper scripts other code relies on: synthetic data and the cloud guard."""
 
 import argparse
+import io
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
+from pypdf import PdfReader
 
+from app.services.ingest_service import pdf_key
 from app.services.kb_core import tags_for
 from scripts import benchmark, check, results, tune_pool
 from scripts.db_target import is_cloud, open_db
 from scripts.relevance_eval import LABELS, Judged, Label, mean_precision, relevant, write_between
-from scripts.synthetic_resumes import generate
+from scripts.resume_pdf import render
+from scripts.seed_resumes import attach_pdfs
+from scripts.synthetic_resumes import TODAY, generate, to_text
+from tests.fakes.fake_file_store import FakeFileStore
 
 
 def test_generate_is_deterministic() -> None:
@@ -25,6 +32,47 @@ def test_generated_resumes_are_consistent() -> None:
         assert (r.skill_ancestors, r.skill_categories) == tags_for(r.skills)
         assert r.jobs[0].end is None  # current job first
         assert r.years_experience is not None and r.years_experience > 0
+
+
+def test_generated_resumes_read_like_real_ones() -> None:
+    resumes = generate(300)
+    # One or two listed skills never appear in the work (no ATS credit). A few still get
+    # evidence honestly (AWS Lambda in the work shows AWS too).
+    listed_only = [r for r in resumes if set(r.evidenced_skills) < set(r.skills)]
+    assert len(listed_only) >= 0.97 * len(resumes)
+    for r in resumes:
+        assert r.projects and all(p.description and p.url for p in r.projects)
+        assert all(len(j.bullets) >= 2 for j in r.jobs)
+        assert r.summary and r.summary.startswith(r.jobs[0].title)
+        text = to_text(r)
+        assert all(b in text for j in r.jobs for b in j.bullets)
+        assert "{" not in text  # every template slot was filled
+        years = (TODAY - r.jobs[-1].start).days / 365.25  # type: ignore[operator]
+        title = r.jobs[0].title
+        if years < 2:
+            assert title.startswith(("Junior", "Associate")), title
+        if years >= 8:
+            assert title.startswith(("Lead", "Group")), title
+
+
+def test_resume_pdf_holds_the_whole_resume() -> None:
+    r = generate(1, seed=3)[0]
+    pdf = render(r)
+    text = " ".join(page.extract_text() for page in PdfReader(io.BytesIO(pdf)).pages)
+    for part in [r.name, r.jobs[0].company, r.projects[0].name, "PROFESSIONAL SUMMARY"]:
+        assert part in text
+    assert r.jobs[0].bullets[0][:30] in text.replace("\n", " ")
+
+
+async def test_seed_attaches_a_stored_pdf_to_each_resume() -> None:
+    files = FakeFileStore()
+    resumes = generate(3)
+    with ThreadPoolExecutor() as pool:
+        out = await attach_pdfs(resumes, files, pool)
+    for r in out:
+        assert r.file is not None and r.file.filename == f"{r.external_id}.pdf"
+        stored = files.files[pdf_key(r.file.sha256)]
+        assert stored.startswith(b"%PDF") and len(stored) == r.file.size_bytes
 
 
 @pytest.mark.parametrize(

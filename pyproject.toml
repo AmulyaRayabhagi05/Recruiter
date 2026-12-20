@@ -25,6 +25,7 @@ dev = [
     "radon>=6",
     "pylint>=3.2",
     "moto[s3]>=5",  # fake S3/R2 for the file-store tests
+    "fpdf2>=2.8",  # lays out the synthetic resumes as PDFs (scripts only, not in the image)
     "boto3-stubs[s3]>=1.34",
 ]
 
