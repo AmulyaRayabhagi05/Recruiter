@@ -109,7 +109,7 @@ class IngestWorker:
             filename=job.filename, size_bytes=job.size_bytes, sha256=job.sha256
         )
         [vector] = await self._embedder.embed([embedding_text(resume)])
-        [resume_id] = await self._resumes.insert_many([resume], [vector])
+        [resume_id] = await self._resumes.insert_many([resume], [vector], self._embedder.name)
         return resume_id
 
     async def build_resume(self, text: str) -> NewResume:

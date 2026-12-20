@@ -5,7 +5,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 
 from bson import ObjectId
-from pymongo import DESCENDING, UpdateOne
+from pymongo import ASCENDING, DESCENDING, UpdateOne
 from pymongo.asynchronous.database import AsyncDatabase
 from pymongo.errors import BulkWriteError
 
@@ -46,8 +46,8 @@ def _v1_to_v2(doc: Document) -> Document:
 UPGRADES: dict[int, Callable[[Document], Document]] = {1: _v1_to_v2}
 
 # The vector is ~3 KB per resume and only the database needs it (vector search),
-# so it is never read back into the app.
-WITHOUT_EMBEDDING: Document = {"embedding": 0}
+# so it is read back only by `get_embedding` (similar resumes).
+WITHOUT_EMBEDDING: Document = {"embedding": 0, "embedded_with": 0}
 
 
 def upgrade_document(doc: Document) -> Document:
@@ -92,7 +92,10 @@ class MongoResumeRepository:
         return [to_resume(doc) async for doc in cursor]
 
     async def insert_many(
-        self, resumes: list[NewResume], embeddings: list[list[float]] | None = None
+        self,
+        resumes: list[NewResume],
+        embeddings: list[list[float]] | None = None,
+        embedded_with: str | None = None,
     ) -> list[str]:
         if embeddings is not None and len(embeddings) != len(resumes):
             raise ValueError("one embedding per resume")
@@ -108,6 +111,7 @@ class MongoResumeRepository:
         ]
         for doc, vector in zip(docs, embeddings or [], strict=False):
             doc["embedding"] = vector
+            doc["embedded_with"] = embedded_with
         try:
             result = await self._col.insert_many(docs)
         except BulkWriteError as exc:
@@ -133,6 +137,29 @@ class MongoResumeRepository:
         updates = [UpdateOne(id_filter(t.id), {"$set": t.model_dump(exclude={"id"})}) for t in tags]
         await self._col.bulk_write(updates, ordered=False)
         logger.info("resumes.retagged", extra={"count": len(tags)})
+
+    async def stale_embeddings(self, model: str, after: str | None, limit: int) -> list[Resume]:
+        cursor = (
+            self._col.find(stale_filter(model, after), WITHOUT_EMBEDDING)
+            .sort("_id", ASCENDING)
+            .limit(limit)
+        )
+        return [to_resume(doc) async for doc in cursor]
+
+    async def set_embeddings(self, vectors: dict[str, list[float]], model: str) -> None:
+        if not vectors:
+            return
+        updates = [
+            UpdateOne(id_filter(rid), {"$set": {"embedding": v, "embedded_with": model}})
+            for rid, v in vectors.items()
+        ]
+        await self._col.bulk_write(updates, ordered=False)
+        logger.info("resumes.embedded", extra={"count": len(vectors), "model": model})
+
+    async def get_embedding(self, resume_id: str) -> list[float] | None:
+        doc = await self._col.find_one(id_filter(resume_id), {"embedding": 1})
+        vector: list[float] | None = doc.get("embedding") if doc else None
+        return vector
 
 
 TAG_FIELDS = {
@@ -176,6 +203,16 @@ PAGE_SORT = [("updated_at", DESCENDING), ("_id", DESCENDING)]
 
 def id_filter(resume_id: str) -> Document:
     return {"_id": ObjectId(resume_id)}
+
+
+def stale_filter(model: str, after: str | None) -> Document:
+    """Resumes whose vector is missing or from another model, in _id order. Walking the
+    _id index (vs an index on embedded_with) costs a scan of the stale check per resume,
+    but only in the backfill script, and saves an index the app never needs."""
+    query: Document = {"embedded_with": {"$ne": model}}
+    if after:
+        query["_id"] = {"$gt": ObjectId(after)}
+    return query
 
 
 def external_id_filter(external_id: str) -> Document:

@@ -21,9 +21,13 @@ class ResumeRepository(Protocol):
         ...
 
     async def insert_many(
-        self, resumes: list[NewResume], embeddings: list[list[float]] | None = None
+        self,
+        resumes: list[NewResume],
+        embeddings: list[list[float]] | None = None,
+        embedded_with: str | None = None,
     ) -> list[str]:
-        """Store resumes (and their vectors, if given), returning new ids in order.
+        """Store resumes (and their vectors and the model that made them, if given),
+        returning new ids in order.
 
         Raises ConflictError if an external_id is already taken."""
         ...
@@ -36,3 +40,16 @@ class ResumeRepository(Protocol):
         ...
 
     async def set_tags(self, tags: list[ResumeTags]) -> None: ...
+
+    async def stale_embeddings(self, model: str, after: str | None, limit: int) -> list[Resume]:
+        """Up to `limit` resumes whose vector is missing or made by another model, in id
+        order after the id `after`."""
+        ...
+
+    async def set_embeddings(self, vectors: dict[str, list[float]], model: str) -> None:
+        """Store each resume's new vector (by id) and the model that made it."""
+        ...
+
+    async def get_embedding(self, resume_id: str) -> list[float] | None:
+        """The stored vector, or None if the resume has none (or doesn't exist)."""
+        ...
