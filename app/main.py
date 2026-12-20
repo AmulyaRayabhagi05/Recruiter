@@ -35,7 +35,7 @@ def _start_worker(app: FastAPI, settings: Settings, stop: asyncio.Event) -> asyn
         resumes=resumes,
         files=app.state.file_store,
         extractor=build_extractor(settings),
-        embedder=build_embedder(settings),
+        embedder=app.state.embedder,
         kb=KbService(MongoSkillRepository(db), MongoKbCandidateRepository(db), resumes),
     )
     return asyncio.create_task(worker.run_forever(stop), name="ingest-worker")
@@ -48,6 +48,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     client = create_client(settings)
     app.state.db = get_database(client, settings.mongodb_db)
     app.state.file_store = build_file_store(settings)
+    # One embedder for the app: the model loads once (~130 MB), and search and the ingest
+    # worker share it and its cache of recent query vectors.
+    app.state.embedder = build_embedder(settings)
     try:
         await ensure_indexes(app.state.db)
         await ensure_search_indexes(app.state.db, settings.embedding_dim)
@@ -80,6 +83,7 @@ def create_app() -> FastAPI:
     app.include_router(ingest_router.router, prefix=API_V1_PREFIX)
     app.include_router(kb_router.router, prefix=API_V1_PREFIX)
     app.include_router(search_router.router, prefix=API_V1_PREFIX)
+    app.include_router(search_router.similar_router, prefix=API_V1_PREFIX)
 
     logger.info(
         "app.started", extra={"env": settings.app_env.value, "version": settings.app_version}

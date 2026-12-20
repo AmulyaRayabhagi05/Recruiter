@@ -3,6 +3,7 @@
 import pytest
 from pymongo.asynchronous.database import AsyncDatabase
 
+from app.adapters.hash_embedder import HashEmbedder
 from app.core.errors import InputValidationError
 from app.models.resume import (
     Certification,
@@ -12,9 +13,10 @@ from app.models.resume import (
     SpokenLanguage,
     TitleLevels,
 )
-from app.models.search import SearchFilters, SearchRequest, SortOrder
+from app.models.search import SearchFilters, SearchRequest, SimilarRequest, SortOrder
 from app.repositories.indexes import (
     RESUME_SEARCH_INDEX,
+    RESUME_VECTOR_INDEX,
     ensure_indexes,
     ensure_search_indexes,
     wait_until_searchable,
@@ -25,8 +27,11 @@ from app.repositories.search_repository import MongoSearchRepository
 from app.repositories.skill_repository import MongoKbCandidateRepository, MongoSkillRepository
 from app.services.kb_core import core_skills
 from app.services.kb_service import KbService
+from app.services.resume_text import embedding_text
 from app.services.search_service import SearchService
 from tests.integration.conftest import SEARCH_WAIT_S
+
+EMBEDDER = HashEmbedder(8)
 
 
 def resume(name: str, **fields: object) -> NewResume:
@@ -89,11 +94,17 @@ async def service(db: AsyncDatabase[Document]) -> SearchService:
     await skills.replace_all(list(core_skills().values()))
     await skills.save_synonyms(list(core_skills().values()))
     resumes = MongoResumeRepository(db)
-    await resumes.insert_many(PEOPLE)
-    assert await ensure_search_indexes(db) == [RESUME_SEARCH_INDEX]
+    # Fake vectors (8 numbers, no meaning): enough to prove the vector index, the pool and
+    # the meaning clauses work with Atlas; meaning quality is measured on real vectors.
+    vectors = await EMBEDDER.embed([embedding_text(p) for p in PEOPLE])
+    await resumes.insert_many(PEOPLE, vectors, EMBEDDER.name)
+    assert await ensure_search_indexes(db, EMBEDDER.dim) == [
+        RESUME_SEARCH_INDEX,
+        RESUME_VECTOR_INDEX,
+    ]
     await wait_until_searchable(db, len(PEOPLE), SEARCH_WAIT_S)
     kb = KbService(skills, MongoKbCandidateRepository(db), resumes)
-    return SearchService(MongoSearchRepository(db), kb)
+    return SearchService(MongoSearchRepository(db), kb, EMBEDDER, resumes)
 
 
 async def names(service: SearchService, **request: object) -> list[str]:
@@ -166,10 +177,11 @@ async def test_sorting_facets_and_paging(service: SearchService) -> None:
 
 async def test_search_index_is_updated_only_when_it_changes(db: AsyncDatabase[Document]) -> None:
     await ensure_indexes(db)
-    assert await ensure_search_indexes(db) == [RESUME_SEARCH_INDEX]
+    assert await ensure_search_indexes(db) == [RESUME_SEARCH_INDEX, RESUME_VECTOR_INDEX]
     assert await ensure_search_indexes(db) == []  # Atlas' echoed defaults don't count
-    stored = [ix async for ix in await db.resumes.list_search_indexes()]
-    assert stored[0]["latestDefinition"]["mappings"]["dynamic"] is False
+    stored = {ix["name"]: ix async for ix in await db.resumes.list_search_indexes()}
+    assert stored[RESUME_SEARCH_INDEX]["latestDefinition"]["mappings"]["dynamic"] is False
+    assert stored[RESUME_VECTOR_INDEX]["type"] == "vectorSearch"
 
 
 @pytest.mark.parametrize(
@@ -202,3 +214,48 @@ async def test_title_recency_and_min_match(service: SearchService) -> None:
 
     strong = await service.keyword(SearchRequest(q="aws", min_match=60))
     assert [h.name for h in strong.items] == ["Ada Direct", "Ben Implied"]
+
+
+# --- NLP and similar resumes (vector index + phrases) ---
+
+
+async def test_nlp_phrases_filter_and_meaning_scores(service: SearchService) -> None:
+    page = await service.nlp(SearchRequest(q="senior platform engineer in Austin, 5+ years"))
+    assert [h.name for h in page.items] == ["Ada Direct"]
+    u = page.understood
+    assert (u.locations, u.min_years, u.seniority, u.meaning) == (["austin"], 5, "senior", True)
+    match = page.items[0].match
+    assert match and match.requirements == 100 and match.meaning is not None
+
+    certified = await service.nlp(SearchRequest(q="aws certified"))
+    assert [h.name for h in certified.items] == ["Cy Certified"]
+    assert certified.understood.certifications == ["aws"]
+
+    fintech = await service.nlp(SearchRequest(q="kubernetes in fintech"))
+    assert fintech.understood.locations == [] and "fintech" in fintech.understood.words
+
+
+@pytest.mark.parametrize("q", ["aws", "senior developer", "java developer in austin", "intern"])
+async def test_nlp_engine_score_is_the_explained_match(
+    service: SearchService, q: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    page = await service.nlp(SearchRequest(q=q))
+    totals = [h.match.total for h in page.items if h.match]
+    assert totals == sorted(totals, reverse=True)
+    assert "search.score_drift" not in caplog.messages
+
+
+async def test_similar_never_returns_the_resume_itself(
+    service: SearchService, db: AsyncDatabase[Document], caplog: pytest.LogCaptureFixture
+) -> None:
+    ada = await db.resumes.find_one({"name": "Ada Direct"}, {"_id": 1})
+    assert ada is not None
+    page = await service.similar(str(ada["_id"]), SimilarRequest())
+    names = [h.name for h in page.items]
+    assert "Ada Direct" not in names and len(names) == len(PEOPLE) - 1
+    assert page.understood.meaning and page.understood.skills == ["kubernetes", "aws"]
+    assert "search.score_drift" not in caplog.messages
+    narrowed = await service.similar(
+        str(ada["_id"]), SimilarRequest(filters=SearchFilters(min_years=10))
+    )
+    assert [h.name for h in narrowed.items] == ["Cy Certified"]
