@@ -11,6 +11,7 @@ from app.models.ingest_job import IngestJob, JobStatus
 from app.models.resume import NewResume, ResumeSections
 from app.services.ingest_service import IngestService, Upload
 from app.services.kb_service import KbService
+from app.services.resume_text import vector_tag
 from app.workers.ingest_worker import IngestWorker
 from tests.fakes.fake_file_store import FakeFileStore
 from tests.fakes.fake_ingest_job_repository import FakeIngestJobRepository
@@ -92,6 +93,7 @@ async def test_queued_pdf_becomes_a_stored_resume(
     assert r.skills == ["python", "aws", "docker", "kubernetes", "postgresql", "fastapi", "mongodb"]
     assert "cloud" in r.skill_categories and "devops" in r.skill_ancestors
     assert len(resumes.embeddings[done.resume_id]) == 8
+    assert resumes.embedded_with[done.resume_id] == vector_tag("hash-8")
 
 
 async def test_contact_never_reaches_extractor_or_logs(
