@@ -4,12 +4,14 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from pymongo.errors import PyMongoError
 
 from app.adapters.factory import build_embedder, build_extractor, build_file_store
 from app.api.v1 import health_router, ingest_router, kb_router, resume_router, search_router
+from app.api.web_router import build_web_router
 from app.core.config import Settings, get_settings
 from app.core.errors import register_error_handlers
 from app.core.logging import configure_logging
@@ -97,6 +99,11 @@ def create_app() -> FastAPI:
     app.include_router(kb_router.router, prefix=API_V1_PREFIX)
     app.include_router(search_router.router, prefix=API_V1_PREFIX)
     app.include_router(search_router.similar_router, prefix=API_V1_PREFIX)
+    web = Path(settings.web_dir)
+    if (web / "index.html").is_file():
+        app.include_router(build_web_router(web))  # last: it catches every other path
+    else:
+        logger.info("web.not_built", extra={"web_dir": settings.web_dir})
 
     logger.info(
         "app.started", extra={"env": settings.app_env.value, "version": settings.app_version}
