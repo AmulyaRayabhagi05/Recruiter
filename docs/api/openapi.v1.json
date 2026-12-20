@@ -966,6 +966,148 @@
           }
         }
       }
+    },
+    "/api/v1/search/nlp": {
+      "post": {
+        "tags": [
+          "search"
+        ],
+        "summary": "Nlp Search",
+        "description": "Plain-language search: \"senior python engineer in Austin, 5+ years, AWS certified\".\nYears, places and certifications become filters; seniority words and meaning score.\n`understood` shows how the query was read.",
+        "operationId": "nlp_search_api_v1_search_nlp_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {},
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {},
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/resumes/{resume_id}/similar": {
+      "post": {
+        "tags": [
+          "search"
+        ],
+        "summary": "Similar Resumes",
+        "description": "Resumes like this one (5 by default): skills used at work, years, current title\nand meaning. Optional filters narrow them; the resume itself is never listed.",
+        "operationId": "similar_resumes_api_v1_resumes__resume_id__similar_post",
+        "parameters": [
+          {
+            "name": "resume_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$",
+              "title": "Resume Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimilarRequest",
+                "default": {
+                  "filters": {
+                    "skills": [],
+                    "categories": [],
+                    "companies": [],
+                    "titles": [],
+                    "locations": [],
+                    "certifications": [],
+                    "languages": []
+                  },
+                  "limit": 5
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchPage"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {},
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {},
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {},
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1667,6 +1809,20 @@
             "title": "Requirements",
             "description": "Company, location, language filters met"
           },
+          "meaning": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meaning",
+            "description": "How close the resume is in meaning (NLP, similar)"
+          },
           "matched": {
             "items": {
               "$ref": "#/components/schemas/MatchedTerm"
@@ -1690,7 +1846,7 @@
           "coverage"
         ],
         "title": "MatchScore",
-        "description": "ATS-style fit. Each part is 0-100, or null when the search didn't ask about it;\n`total` weighs the asked parts (skills 40, title 20, experience 20, keywords 10,\ncertifications 5, other requirements 5), re-weighted to 100."
+        "description": "ATS-style fit. Each part is 0-100, or null when the search didn't ask about it;\n`total` weighs the asked parts (skills 40, title 20, experience 20, keywords 10,\ncertifications 5, other requirements 5), re-weighted to 100. NLP and similar-resume\nsearch add `meaning`, worth 15 of the 100 (the other parts share the remaining 85)."
       },
       "MatchVia": {
         "type": "string",
@@ -1874,11 +2030,71 @@
             "title": "Words",
             "description": "Other words, matched as text",
             "default": []
+          },
+          "min_years": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Years",
+            "description": "From \"5+ years\", \"at least 3 years\""
+          },
+          "max_years": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Years",
+            "description": "From \"under 3 years\", \"2-4 years\""
+          },
+          "locations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Locations",
+            "description": "From \"in Austin\": a filter",
+            "default": []
+          },
+          "certifications": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Certifications",
+            "description": "KB ids from \"AWS certified\": a filter",
+            "default": []
+          },
+          "seniority": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seniority",
+            "description": "\"senior\" etc.: scores years and titles, never hides anyone"
+          },
+          "meaning": {
+            "type": "boolean",
+            "title": "Meaning",
+            "description": "Results are also scored by meaning",
+            "default": false
           }
         },
         "type": "object",
         "title": "QueryUnderstanding",
-        "description": "How the query was read: known skills (via the KB) and the other words."
+        "description": "How the query was read: known skills (via the KB), the other words, and (NLP search)\nthe phrases turned into filters or scoring."
       },
       "ReadyResponse": {
         "properties": {
@@ -2613,6 +2829,60 @@
         "additionalProperties": false,
         "type": "object",
         "title": "SearchRequest"
+      },
+      "SimilarRequest": {
+        "properties": {
+          "filters": {
+            "$ref": "#/components/schemas/SearchFilters",
+            "default": {
+              "skills": [],
+              "categories": [],
+              "companies": [],
+              "titles": [],
+              "locations": [],
+              "certifications": [],
+              "languages": []
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "default": 5
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cursor",
+            "description": "`next_cursor` of the previous page"
+          },
+          "min_match": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Match",
+            "description": "Only results scoring at least this match %"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "SimilarRequest",
+        "description": "Resumes like one resume: same skills used at work, similar years and title, and\nclose in meaning. The resume itself is never in the results."
       },
       "Skill": {
         "properties": {
