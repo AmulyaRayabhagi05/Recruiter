@@ -10,7 +10,7 @@ Every search can be narrowed with filters (skills, category, years of experience
 
 **Bonus:** paste a **job description** to get candidates ranked by match %, with what's missing ("missing: Kubernetes"), and pick them into a shortlist.
 
-> **Status:** Phase 7 (NLP search and similar resumes). Benchmarks at scale, the UI and job-description matching come next. The code arrives phase by phase. See [docs/devlog.md](docs/devlog.md).
+> **Status:** Phase 8 (scale and quality): every search type measured on 11,000 resumes and held to latency and relevance targets by the gate ([report](docs/report.md)). The UI and job-description matching come next. The code arrives phase by phase. See [docs/devlog.md](docs/devlog.md).
 
 ---
 
@@ -179,7 +179,12 @@ python -m scripts.search_benchmark                           # keyword search wi
 python -m scripts.create_indexes                             # (the app also does this at startup)
 python -m scripts.embed_resumes --embedder fastembed --parallel 4   # vectors for resumes missing one (or from another model)
 python -m scripts.relevance_eval --db recruiter_eval --embedder fastembed  # precision@10 -> docs/relevance.md
+python -m scripts.benchmark --db recruiter_eval --embedder fastembed       # p50/p95 per search type, via the API
+python -m scripts.tune_pool --db recruiter_eval --embedder fastembed       # meaning pool size vs precision and speed
 ```
+`relevance_eval` and `benchmark` write `docs/eval/results.json`, which the gate checks: rerun
+both after any change to search, on the 11k set with real vectors (the gate reads the last
+measurement rather than measuring, because CI has neither).
 NLP search and similar resumes need every resume embedded by the model the app queries with
 (`EMBEDDER=fastembed` in production; `hash` is an offline fake with no meaning). Uploads are
 embedded at ingest; `embed_resumes` fills in the rest and can be stopped and re-run.
@@ -191,7 +196,8 @@ docker compose up -d mongo         # integration tests need local Atlas (Atlas S
 # If a MongoDB service already holds port 27017, run Atlas Local on another port:
 #   MONGO_PORT=27018 docker compose up -d mongo
 #   export TEST_MONGODB_URI="mongodb://localhost:27018/?directConnection=true"
-python -m scripts.check            # lint, format, types, tests + coverage, complexity, duplication
+python -m scripts.check            # lint, format, types, tests + coverage, complexity, duplication,
+                                   # and the measured latency (p95) and relevance (precision@10)
 python -m pytest                   # tests only
 python -m scripts.export_openapi   # refresh the API contract snapshot after an additive change
 ```
@@ -210,6 +216,7 @@ Environment variables only. The full list is in [`.env.example`](.env.example).
 | `FILE_STORE` | `local` | `local` (disk, `FILE_STORE_DIR`) or `r2` (+ `R2_*` settings) |
 | `EXTRACTOR` | `heuristic` | `heuristic` (rules, offline) or `groq` (+ `GROQ_API_KEY`) |
 | `EMBEDDER` | `hash` | `hash` (fake, offline) or `fastembed` (real, bge-small) |
+| `EMBED_THREADS` | `4` | CPU threads for the embedding model (capped at the machine's cores) |
 | `WORKER_ENABLED` | `true` | run the ingest worker in the API process |
 
 ### Deploy
@@ -232,6 +239,7 @@ Screenshots and short walkthrough recordings are added in the UI phase (`docs/me
 - [Architecture](docs/architecture.md)
 - [Indexing: indexes, lessons, with-vs-without timings](docs/indexing.md)
 - [Search relevance: precision@10 and the spot-check sheet](docs/relevance.md)
+- [Phase 8 report: latency, relevance, tuning and limits at 11k resumes](docs/report.md)
 - [Operations: logs, health, errors](docs/operations.md)
 - [Decisions](docs/decisions/)
 - [Coding guide (for contributors and Claude)](.claude/skills/portal-coding/SKILL.md)

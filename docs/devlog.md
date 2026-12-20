@@ -73,3 +73,6 @@ One dated line per step. Newest at the bottom.
 
 ## Phase 8: Scale + quality (`feature/8-benchmarks`)
 - 2026-12-20: Phase 7 merged into mock (PR #7). Branch `feature/8-benchmarks` created from mock.
+- 2026-12-20: `scripts.benchmark` (p50/p95 per search type, through the API, 150 new queries each) and `scripts.tune_pool`; results go to `docs/eval/results.json`, which two new gate checks read (latency caps, precision@10 >= 0.8, measured on >= 10k resumes).
+- 2026-12-20: First fair run missed keyword (p95 279 ms) and NLP (620 ms). Fixes: embedding model on 4 threads (query 64 -> 15 ms; all cores slowed the database too), facet counts without match-% clauses when filtered (half the time, same counts on 60 plans), meaning pool 500 -> 300 (precision flat 100-750; Atlas allows 1,024 clauses per query, so ~900+ fails), model loaded at startup.
+- 2026-12-20: Result on 11k: p95 ID 15 ms, keyword 126 ms, NLP (new query) 272 ms, similar 155 ms; precision@10 0.867. Report: docs/report.md, decision 008.
