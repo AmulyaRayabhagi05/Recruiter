@@ -15,6 +15,10 @@ Only the parts a search asks about count; their weights are scaled back to 100. 
 rule (2026-12-19): **a skill counts only when the work shows it**. A skill that is only
 listed earns nothing and is reported as `listed`.
 
+NLP and similar-resume search add **meaning** (how close the resume's embedding is to the
+query's), worth 15 of the 100 by the user's choice (2026-12-20); the parts above share the
+other 85. Small on purpose: meaning finds the right neighbourhood, the ATS parts decide.
+
 One definition, two readers. `score_clauses` turns what was asked into yes/no clauses worth
 points that add up to the %. The search engine sums the points of the clauses each resume
 meets, so relevance order *is* match % order on every page. `explain` answers the same
@@ -60,6 +64,11 @@ RECENCY = (
 )
 CATEGORY_FULL = 3  # skills used at work in a category for full marks on it
 LISTED_FIELDS = ("skills", "skill_ancestors", "skill_categories")
+MEANING_POINTS = 15
+# Closeness is rounded to 1/15 (one point of 15): the engine scores meaning with one
+# clause per level, so fewer levels mean a cheaper query. A finer step changes no order a
+# recruiter could see, since the % is shown as a whole number.
+MEANING_LEVELS = 15
 
 
 class Concept(NamedTuple):
@@ -76,11 +85,14 @@ class Asked:
 
     concepts: list[Concept] = field(default_factory=list)
     words: list[str] = field(default_factory=list)  # other words: keywords and title words
+    title_words: list[str] = field(default_factory=list)  # judged in titles only ("senior")
     titles: list[str] = field(default_factory=list)  # exact title filters, lower-case
-    min_years: float | None = None
+    min_years: float | None = None  # a filter: every result is in range
     max_years: float | None = None
+    years_band: tuple[float, float | None] | None = None  # scored only: "senior" is 5+ years
     certifications: bool = False
     requirements: bool = False
+    closeness: dict[str, float] | None = None  # resume id -> 0..1; None: meaning not asked
 
     @property
     def categories(self) -> list[str]:
@@ -89,7 +101,7 @@ class Asked:
     def title_items(self) -> list[tuple[TestKind, str]]:
         """Asked words, exact titles and categories, each judged against job titles."""
         return [
-            *((TestKind.TEXT, w) for w in self.words),
+            *((TestKind.TEXT, w) for w in [*self.words, *self.title_words]),
             *((TestKind.EXACT_TITLE, t) for t in self.titles),
             *((TestKind.HAS, c) for c in self.categories),
         ]
@@ -101,10 +113,11 @@ class Asked:
         asks = {
             "skills": bool(self.concepts),
             "title": bool(self.title_items()),
-            "experience": self.asks_years(),
+            "experience": self.asks_years() or self.years_band is not None,
             "keywords": bool(self.words),
             "certifications": self.certifications,
             "requirements": self.requirements,
+            "meaning": self.closeness is not None,
         }
         return [part for part, yes in asks.items() if yes]
 
@@ -127,6 +140,14 @@ def text(value: str, where: TextWhere = TextWhere.ANYWHERE) -> ScoreTest:
 
 def strength(category: str, low: int, high: int | None) -> ScoreTest:
     return ScoreTest(kind=TestKind.STRENGTH, value=category, low=low, high=high)
+
+
+def years(low: float, high: float | None) -> ScoreTest:
+    return ScoreTest(kind=TestKind.YEARS, low=low, high=high)
+
+
+def among(ids: list[str]) -> ScoreTest:
+    return ScoreTest(kind=TestKind.AMONG, values=tuple(sorted(ids)))
 
 
 ALWAYS = ScoreTest(kind=TestKind.ALWAYS)
@@ -201,32 +222,94 @@ def title_clauses(kind: TestKind, value: str, share: float) -> list[ScoreClause]
     return clauses
 
 
+def part_points(asked: Asked) -> dict[str, float]:
+    """How many of the 100 points each asked part is worth for this search."""
+    parts = asked.parts()
+    others = [p for p in parts if p != "meaning"]
+    meaning = (MEANING_POINTS if others else 100) if "meaning" in parts else 0
+    total = sum(WEIGHTS[p] for p in others)
+    points = {p: WEIGHTS[p] * (100 - meaning) / total for p in others}
+    return points | ({"meaning": float(meaning)} if "meaning" in parts else {})
+
+
+class MeaningScale(NamedTuple):
+    """Cosine similarity mapped to 0..1 closeness: `floor` and below is 0, `full` is 1.
+
+    Measured with bge-small on the 11k eval resumes (2026-12-20). A query against an
+    unrelated resume scores ~0.56-0.65, a good match 0.75-0.87; two resumes, which share far
+    more wording, ~0.70-0.74 typically and 0.88-0.91 for the nearest ones."""
+
+    floor: float
+    full: float
+
+
+QUERY_SCALE = MeaningScale(floor=0.60, full=0.85)
+RESUME_SCALE = MeaningScale(floor=0.75, full=0.95)
+
+
+def closeness_of(
+    nearest: list[tuple[str, float]], scale: MeaningScale, pool: int
+) -> dict[str, float]:
+    """Closeness of the `nearest` resumes ((id, cosine), closest first). Resumes outside
+    the pool earn nothing, so when the pool is full its last cosine becomes the floor:
+    closeness then falls to 0 at the pool's edge instead of dropping off a cliff there."""
+    floor = scale.floor
+    if len(nearest) >= pool and nearest:
+        floor = max(floor, nearest[-1][1])
+    span = scale.full - floor
+    if span <= 0:
+        return {}
+    return {rid: min(1.0, max(0.0, (cos - floor) / span)) for rid, cos in nearest}
+
+
+def meaning_clauses(closeness: dict[str, float], points: float) -> list[ScoreClause]:
+    """One clause per closeness level: the resumes at that level earn its share."""
+    levels: dict[int, list[str]] = {}
+    for rid, c in closeness.items():
+        if (level := round(c * MEANING_LEVELS)) > 0:
+            levels.setdefault(level, []).append(rid)
+    return [
+        _clause("meaning", -1, None, points * level / MEANING_LEVELS, among(ids), [])
+        for level, ids in sorted(levels.items())
+    ]
+
+
+def experience_clause(asked: Asked, points: float) -> ScoreClause:
+    # A years filter returns only resumes in range, so they all earn it (a constant);
+    # a band read from "senior" only scores, so it is a real test.
+    if asked.asks_years() or asked.years_band is None:
+        return _clause("experience", -1, None, points, ALWAYS, [])
+    return _clause("experience", -1, None, points, years(*asked.years_band), [])
+
+
 def score_clauses(asked: Asked) -> list[ScoreClause]:
     """The match % as clauses: a resume's % is the sum of points of the clauses it meets.
 
-    Experience, certifications and the other requirements are search filters, so every
-    result meets them (the years filter only returns resumes in range): they add a
-    constant."""
-    parts = asked.parts()
-    if not parts:
+    Certifications and the other requirements are search filters, so every result meets
+    them: they add a constant."""
+    if not asked.asks_anything():
         return []
-    scale = 100 / sum(WEIGHTS[p] for p in parts)
+    points = part_points(asked)
 
     def share(part: str, count: int) -> float:
-        return WEIGHTS[part] * scale / count
+        return points[part] / count
 
     clauses: list[ScoreClause] = []
     for i, c in enumerate(asked.concepts):
         clauses += concept_clauses(c, i, share("skills", len(asked.concepts)))
     for i, w in enumerate(asked.words, start=len(asked.concepts)):
-        points = share("keywords", len(asked.words))
-        clauses.append(_clause("keywords", i, MatchVia.TEXT, points, text(w), []))
+        each = share("keywords", len(asked.words))
+        clauses.append(_clause("keywords", i, MatchVia.TEXT, each, text(w), []))
     items = asked.title_items()
     for kind, value in items:
         clauses += title_clauses(kind, value, share("title", len(items)))
-    for part in ("experience", "certifications", "requirements"):
-        if part in parts:
-            clauses.append(_clause(part, -1, None, share(part, 1), ALWAYS, []))
+    if "experience" in points:
+        clauses.append(experience_clause(asked, points["experience"]))
+    for part in ("certifications", "requirements"):
+        if part in points:
+            clauses.append(_clause(part, -1, None, points[part], ALWAYS, []))
+    if asked.closeness is not None:
+        clauses += meaning_clauses(asked.closeness, points["meaning"])
     return clauses
 
 
@@ -256,17 +339,22 @@ def field_values(row: SearchRow, name: str) -> list[str]:
     return found
 
 
+def in_range(value: float | None, test: ScoreTest) -> bool:
+    return value is not None and value >= test.low and (test.high is None or value <= test.high)
+
+
 def holds(test: ScoreTest, row: SearchRow, text_hits: set[str]) -> bool:
     if test.kind is TestKind.TEXT:
         return test.key in text_hits
     if test.kind is TestKind.HAS:
         return test.value in field_values(row, test.field)
     if test.kind is TestKind.STRENGTH:
-        n = row.category_strength.get(test.value, 0)
-        return n >= test.low and (test.high is None or n <= test.high)
+        return in_range(row.category_strength.get(test.value, 0), test)
     if test.kind is TestKind.EXACT_TITLE:
         return any(t.strip().lower() == test.value for t in titles_at(row, test.where))
-    return True  # ALWAYS
+    if test.kind is TestKind.YEARS:
+        return in_range(row.years_experience, test)
+    return row.id in test.values if test.kind is TestKind.AMONG else True  # ALWAYS
 
 
 def met(clause: ScoreClause, row: SearchRow, text_hits: set[str]) -> bool:
@@ -287,23 +375,19 @@ def explain(
     via = {c.item: c.via for c in hits if c.via is not None}
     matched, missing = _terms(asked, row, via, text_hits)
     earned = earned_parts(asked, hits)
+    full = part_points(asked)
     return MatchScore(
         total=round(sum(earned.values())),
         coverage=coverage(len(matched), len(missing)),
         matched=matched,
         missing=missing,
-        **{p: round(100 * points / full_points(asked, p)) for p, points in earned.items()},
+        **{p: round(100 * points / full[p]) for p, points in earned.items()},
     )
 
 
 def coverage(matched: int, missing: int) -> int:
     """Share of asked terms found at all (100 when no terms were asked)."""
     return round(100 * matched / (matched + missing)) if matched + missing else 100
-
-
-def full_points(asked: Asked, part: str) -> float:
-    """How many of the 100 points a part is worth for this search."""
-    return WEIGHTS[part] * 100 / sum(WEIGHTS[p] for p in asked.parts())
 
 
 def earned_parts(asked: Asked, hits: list[ScoreClause]) -> dict[str, float]:

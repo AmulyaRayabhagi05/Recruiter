@@ -1,4 +1,4 @@
-"""Search request and response shapes (keyword now; NLP in Phase 7 reuses them).
+"""Search request and response shapes, shared by keyword, NLP and similar-resume search.
 
 A result is a summary card (snippet view): who, top facts, why it matched. The full resume
 is one call away at GET /resumes/{id}. Contact details are never part of a result.
@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.core.limits import (
     DEFAULT_PAGE_SIZE,
+    DEFAULT_SIMILAR,
     MAX_CURSOR_LEN,
     MAX_FILTER_VALUE_LEN,
     MAX_FILTER_VALUES,
@@ -83,6 +84,22 @@ class SearchRequest(BaseModel):
     )
 
 
+class SimilarRequest(BaseModel):
+    """Resumes like one resume: same skills used at work, similar years and title, and
+    close in meaning. The resume itself is never in the results."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    filters: SearchFilters = SearchFilters()
+    limit: int = Field(DEFAULT_SIMILAR, ge=1, le=MAX_PAGE_SIZE)
+    cursor: str | None = Field(
+        None, max_length=MAX_CURSOR_LEN, description="`next_cursor` of the previous page"
+    )
+    min_match: int | None = Field(
+        None, ge=1, le=100, description="Only results scoring at least this match %"
+    )
+
+
 class MatchVia(StrEnum):
     SKILL = "skill"  # used in work experience or projects (full credit)
     PARENT = "parent"  # implied by a skill used in work (asked for cloud, used aws)
@@ -103,7 +120,8 @@ Part = Annotated[int | None, Field(ge=0, le=100)]
 class MatchScore(BaseModel):
     """ATS-style fit. Each part is 0-100, or null when the search didn't ask about it;
     `total` weighs the asked parts (skills 40, title 20, experience 20, keywords 10,
-    certifications 5, other requirements 5), re-weighted to 100."""
+    certifications 5, other requirements 5), re-weighted to 100. NLP and similar-resume
+    search add `meaning`, worth 15 of the 100 (the other parts share the remaining 85)."""
 
     total: int = Field(ge=0, le=100, description="Fit %. Relevance results are listed by it")
     coverage: int = Field(ge=0, le=100, description="Share of asked-for terms found at all")
@@ -113,6 +131,7 @@ class MatchScore(BaseModel):
     keywords: Part = Field(None, description="Other asked words found in the resume")
     certifications: Part = None
     requirements: Part = Field(None, description="Company, location, language filters met")
+    meaning: Part = Field(None, description="How close the resume is in meaning (NLP, similar)")
     matched: list[MatchedTerm] = []
     missing: list[str] = []
 
@@ -157,10 +176,19 @@ class Facets(BaseModel):
 
 
 class QueryUnderstanding(BaseModel):
-    """How the query was read: known skills (via the KB) and the other words."""
+    """How the query was read: known skills (via the KB), the other words, and (NLP search)
+    the phrases turned into filters or scoring."""
 
     skills: list[str] = Field([], description="KB skill ids found in the query")
     words: list[str] = Field([], description="Other words, matched as text")
+    min_years: float | None = Field(None, description='From "5+ years", "at least 3 years"')
+    max_years: float | None = Field(None, description='From "under 3 years", "2-4 years"')
+    locations: list[str] = Field([], description='From "in Austin": a filter')
+    certifications: list[str] = Field([], description='KB ids from "AWS certified": a filter')
+    seniority: str | None = Field(
+        None, description='"senior" etc.: scores years and titles, never hides anyone'
+    )
+    meaning: bool = Field(False, description="Results are also scored by meaning")
 
 
 class SearchPage(BaseModel):
@@ -187,6 +215,8 @@ class TestKind(StrEnum):
     STRENGTH = "strength"  # category_strength[value] is within low..high
     TEXT = "text"  # every word of `value` appears in the `where` text (synonyms, one typo)
     EXACT_TITLE = "exact_title"  # the `where` title is exactly `value` (any case)
+    YEARS = "years"  # years_experience is within low..high
+    AMONG = "among"  # the resume is one of `values` (ids), e.g. the ones closest in meaning
     ALWAYS = "always"
 
 
@@ -208,8 +238,9 @@ class ScoreTest(BaseModel):
     field: str = ""  # HAS: a SearchRow tag field, e.g. evidenced_skills, titles.now_categories
     value: str = ""
     where: TextWhere = TextWhere.ANYWHERE
-    low: int = 0
-    high: int | None = None
+    low: float = 0
+    high: float | None = None
+    values: tuple[str, ...] = ()
 
     @property
     def key(self) -> str:
@@ -245,11 +276,13 @@ class SearchPlan(BaseModel):
     companies: list[str] = []
     titles: list[str] = []
     locations: list[str] = []
+    places: list[str] = []  # location words read from the query ("in austin"): a filter
     languages: list[str] = []
     cert_skills: list[str] = []
     cert_names: list[str] = []
     min_years: float | None = None
     max_years: float | None = None
+    exclude_ids: list[str] = []  # similar resumes: never the resume itself
     sort: SortOrder = SortOrder.RELEVANCE
 
 
