@@ -37,3 +37,6 @@ MAX_YEARS = 60
 MAX_CURSOR_LEN = 500
 MAX_HIGHLIGHTS = 3  # snippets per result: enough to see why it matched
 FACET_SIZE = 20  # buckets per facet
+
+# --- NLP search ---
+QUERY_VECTOR_CACHE = 1024  # recent query embeddings kept in memory (~1.5 KB each)

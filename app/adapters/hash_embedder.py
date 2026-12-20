@@ -16,8 +16,15 @@ class HashEmbedder:
     def dim(self) -> int:
         return self._dim
 
+    @property
+    def name(self) -> str:
+        return f"hash-{self._dim}"
+
     async def embed(self, texts: list[str]) -> list[list[float]]:
         return [self._one(t) for t in texts]
+
+    async def embed_query(self, text: str) -> list[float]:
+        return self._one(text)
 
     def _one(self, text: str) -> list[float]:
         values: list[float] = []
