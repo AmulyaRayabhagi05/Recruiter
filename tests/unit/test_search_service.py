@@ -212,9 +212,11 @@ async def test_score_drift_is_logged(
 # --- NLP search ---
 
 
-def _service(repo: FakeSearchRepository, resumes: FakeResumeRepository) -> SearchService:
+def _service(
+    repo: FakeSearchRepository, resumes: FakeResumeRepository, **settings: int
+) -> SearchService:
     kb = KbService(FakeSkillRepository(), FakeKbCandidateRepository(), resumes)
-    return SearchService(repo, kb, HashEmbedder(8), resumes)
+    return SearchService(repo, kb, HashEmbedder(8), resumes, **settings)
 
 
 async def test_nlp_reads_years_places_certs_and_seniority() -> None:
@@ -277,6 +279,19 @@ async def test_nlp_meaning_ranks_closer_resumes_higher() -> None:
     assert [h.id for h in page.items] == [near.id, far.id]
     first = page.items[0].match
     assert first and first.meaning == 100 and page.items[1].match.meaning == 0  # type: ignore[union-attr]
+
+
+async def test_nlp_meaning_pool_is_a_setting() -> None:
+    rows = [row(1), row(2), row(3)]
+    nearest = [(rows[0].id, 0.85), (rows[1].id, 0.80), (rows[2].id, 0.79)]
+
+    async def meaning(**settings: int) -> dict[str, int]:
+        repo = FakeSearchRepository(rows, nearest=nearest)
+        page = await _service(repo, FakeResumeRepository(), **settings).nlp(SearchRequest(q="x"))
+        return {h.id: h.match.meaning for h in page.items if h.match and h.match.meaning}
+
+    assert len(await meaning()) == 3  # the default pool holds all three
+    assert await meaning(pool=2) == {rows[0].id: 100}  # the pool's edge is the new floor
 
 
 async def test_nlp_with_only_filters_has_no_meaning() -> None:

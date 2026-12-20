@@ -25,9 +25,10 @@ class _FakeVector(list[float]):
 class _FakeTextEmbedding:
     loads = 0
 
-    def __init__(self, model_name: str) -> None:
+    def __init__(self, model_name: str, threads: int | None = None) -> None:
         type(self).loads += 1
         self.model_name = model_name
+        self.threads = threads
 
     def embed(self, texts: list[str]) -> Iterator[_FakeVector]:
         return (_FakeVector([float(len(t)), 0.0, 1.0]) for t in texts)
@@ -49,6 +50,14 @@ async def test_fastembed_loads_lazily_once(fake_fastembed: type[_FakeTextEmbeddi
     assert await e.embed(["ab", "abc"]) == [[2.0, 0.0, 1.0], [3.0, 0.0, 1.0]]
     await e.embed(["x"])
     assert fake_fastembed.loads == 1 and e.dim == 3
+
+
+async def test_fastembed_passes_its_thread_count(
+    fake_fastembed: type[_FakeTextEmbedding],
+) -> None:
+    e = FastEmbedEmbedder("some/model", 3, threads=4)
+    await e.embed(["x"])
+    assert e._model is not None and e._model.threads == 4  # type: ignore[attr-defined]
 
 
 async def test_fastembed_dimension_mismatch_is_caught(

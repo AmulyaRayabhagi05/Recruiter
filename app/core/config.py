@@ -13,7 +13,7 @@ from enum import StrEnum
 from functools import lru_cache
 from typing import Self
 
-from pydantic import SecretStr, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -74,6 +74,9 @@ class Settings(BaseSettings):
     embedder: EmbedderKind = EmbedderKind.HASH
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     embedding_dim: int = 384
+    # CPU threads for the embedding model. Measured (bge-small, 16-core laptop): a query
+    # takes ~15 ms on 4 threads, ~33 ms on 2, ~64 ms on all 16 (they get in each other's way).
+    embed_threads: int = Field(4, ge=1)
 
     worker_enabled: bool = True
 

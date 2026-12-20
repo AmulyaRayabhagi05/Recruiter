@@ -25,8 +25,9 @@ def query_prefix(model_name: str) -> str:
 
 
 class FastEmbedEmbedder:
-    def __init__(self, model_name: str, dim: int) -> None:
+    def __init__(self, model_name: str, dim: int, threads: int | None = None) -> None:
         self._model_name = model_name
+        self._threads = threads  # None: the ONNX runtime's default (every core)
         self._dim = dim
         self._model: TextEmbedding | None = None
         self._lock = threading.Lock()
@@ -48,7 +49,7 @@ class FastEmbedEmbedder:
             if self._model is None:
                 from fastembed import TextEmbedding  # heavy import, only when used
 
-                self._model = TextEmbedding(model_name=self._model_name)
+                self._model = TextEmbedding(model_name=self._model_name, threads=self._threads)
             return self._model
 
     def _embed_sync(self, texts: list[str]) -> list[list[float]]:

@@ -1,3 +1,5 @@
+import os
+
 import pytest
 
 from app.adapters.factory import (
@@ -40,5 +42,7 @@ def test_cloud_providers(monkeypatch: pytest.MonkeyPatch) -> None:
     s = Settings(_env_file=None)  # type: ignore[call-arg]
     assert isinstance(build_file_store(s), R2FileStore)
     assert isinstance(build_extractor(s), GroqExtractor)
-    assert isinstance(build_embedder(s), FastEmbedEmbedder)
+    embedder = build_embedder(s)
+    assert isinstance(embedder, FastEmbedEmbedder)
+    assert embedder._threads == min(4, os.cpu_count() or 1)
     assert isinstance(build_skill_proposer(s), GroqSkillProposer)

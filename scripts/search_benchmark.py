@@ -12,10 +12,8 @@ section of docs/indexing.md. Searches go through the real service and query buil
 import argparse
 import asyncio
 import re
-import statistics
 import time
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -45,18 +43,13 @@ from app.services.kb_core import core_skills
 from app.services.kb_service import KbService
 from app.services.search_service import SearchService
 from scripts.db_target import LOCAL_URI, is_cloud, open_db
+from scripts.results import Timing
 from scripts.seed_resumes import seed
 
 DOC = Path(__file__).parents[1] / "docs" / "indexing.md"
 START, END = "<!-- search-bench:start -->", "<!-- search-bench:end -->"
 PAGE = 21
 INDEX_WAIT_S = 600
-
-
-@dataclass
-class Timing:
-    median_ms: float
-    p95_ms: float
 
 
 async def timed(run: Callable[[], Awaitable[Any]], runs: int) -> Timing:
@@ -66,8 +59,7 @@ async def timed(run: Callable[[], Awaitable[Any]], runs: int) -> Timing:
         start = time.perf_counter()
         await run()
         times.append((time.perf_counter() - start) * 1000)
-    p95 = statistics.quantiles(times, n=20)[18] if runs >= 20 else max(times)
-    return Timing(statistics.median(times), p95)
+    return Timing.of(times)
 
 
 def regex_any_field(word: str) -> Document:

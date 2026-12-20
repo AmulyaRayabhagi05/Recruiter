@@ -122,7 +122,7 @@ flowchart TB
     T -->|keyword| KW[KB reads skills in the query]
     T -->|nlp| P[read phrases: years, places, certs → filters<br/>seniority → scored band<br/>then KB reads skills]
     P --> E[embed the rest of the query in-process<br/>bge-small, cached]
-    E --> V[$vectorSearch exact: 500 closest<br/>within id/years filters]
+    E --> V[$vectorSearch exact: 300 closest<br/>within id/years filters]
     SIM --> V
     V --> M[closeness levels → constant-score in _id clauses<br/>meaning = 15 of 100]
     KW --> S
@@ -234,7 +234,7 @@ Rules: the index definitions live in code (`scripts/create_indexes.py`). A test 
 | Upload size | 10 MB | Resumes are rarely > 2 MB. Protects memory |
 | Bulk upload | 50 files / request | Keeps requests short. The queue handles the rest |
 | Page size | ≤ 100 | Bounded response time |
-| Meaning pool | 500 closest resumes | Bounded vector search cost (exact: ~30 ms at 11k) |
+| Meaning pool | 300 closest resumes | Tuned in Phase 8: same precision as 500, faster, and far under Atlas Search's 1,024 clauses per query |
 | LLM calls | paced to the free-tier rate limit | Bulk ingest of 11k is spread over time |
 | Atlas M0 storage | 512 MB | 11k resumes ≈ 70–110 MB. PDFs live in R2 |
 

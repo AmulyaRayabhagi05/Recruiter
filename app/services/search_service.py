@@ -260,8 +260,11 @@ class SearchService:
         kb: KbService,
         embedder: Embedder,
         resumes: ResumeRepository,
+        pool: int = SEMANTIC_POOL,
     ) -> None:
         self._repo = repo
+        # A setting (vs the bare constant) so scripts.tune_pool can measure other sizes.
+        self._pool = pool
         self._kb = kb
         self._embedder = embedder
         self._resumes = resumes
@@ -373,8 +376,8 @@ class SearchService:
         self, vector: list[float], plan: SearchPlan, scale: MeaningScale, exclude: str = ""
     ) -> dict[str, float]:
         # One more than the pool when the source resume itself will be among the nearest.
-        nearest = await self._repo.closest(vector, plan, SEMANTIC_POOL + bool(exclude))
-        return closeness_of([n for n in nearest if n[0] != exclude], scale, SEMANTIC_POOL)
+        nearest = await self._repo.closest(vector, plan, self._pool + bool(exclude))
+        return closeness_of([n for n in nearest if n[0] != exclude], scale, self._pool)
 
     async def _results(
         self,

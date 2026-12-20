@@ -1,6 +1,8 @@
 """Builds the configured implementation of each outside service. The only place
 that switches on Settings kinds, so adding a provider touches one file."""
 
+import os
+
 from app.adapters.fastembed_embedder import FastEmbedEmbedder
 from app.adapters.groq_client import GroqChat
 from app.adapters.groq_extractor import GroqExtractor
@@ -52,5 +54,6 @@ def build_skill_proposer(s: Settings) -> SkillProposer:
 
 def build_embedder(s: Settings) -> Embedder:
     if s.embedder is EmbedderKind.FASTEMBED:
-        return FastEmbedEmbedder(s.embedding_model, s.embedding_dim)
+        threads = min(s.embed_threads, os.cpu_count() or 1)
+        return FastEmbedEmbedder(s.embedding_model, s.embedding_dim, threads)
     return HashEmbedder(s.embedding_dim)
