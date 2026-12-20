@@ -51,3 +51,7 @@ One dated line per step. Newest at the bottom.
 ## Phase 6: Keyword search + filters (`feature/6-keyword-search`)
 
 - 2026-12-19: Phase 5 approved. PR #5 merged into `mock`. Branched `feature/6-keyword-search`.
+- 2026-12-19: Found that the "local Atlas" on 27017 was a plain MongoDB Windows service (no Atlas Search). Atlas Local now runs on 27018 (`MONGO_PORT`); CI already used Atlas Local.
+- 2026-12-19: Built keyword search: `POST /search/keyword`, KB-aware query reading, Atlas Search compound (filters + ranking with KB synonyms, fuzzy, skill boosts), facets, highlights, match %, `searchAfter` paging. Decision 006.
+- 2026-12-19: Probing real Atlas Search caught three problems. Synonyms turned multi-word queries into phrases (fixed with `matchCriteria: any`). Text scores outranked skill coverage (boosts resized). `$searchMeta` counts stop at 1,000 by default.
+- 2026-12-19: Search benchmark at 11k: highlighting 16 fields doubled latency; now only section text is highlighted. Whole keyword search p95 is 40-93 ms (target 150).

@@ -63,7 +63,7 @@ Full design, diagrams, trade-offs and requirements: **[docs/architecture.md](doc
 | Ingest service + worker | Upload checks, PDF storage, job queue, extraction, embedding | `app/services/ingest_service.py`, `app/workers/` |
 | Knowledge base | Skills, aliases and parents (AWS → Cloud), from a curated core + O\*NET. Tags resumes at ingest, counts unknown terms, grows via LLM proposals. Generates search synonyms | `app/services/kb_*.py`, `app/kb/tech_core.toml` |
 | Resume service (ID search) | Get by id or external id, newest-first keyset paging | `app/services/resume_service.py` |
-| Search service | Keyword, NLP (hybrid) search + filters | `app/services/search_service.py` |
+| Search service | Keyword search (Atlas Search): KB-aware query reading, filters, facets, highlights, match %. NLP arrives in Phase 7 | `app/services/search_service.py`, `app/repositories/search_repository.py` |
 | Repositories | The only code that talks to MongoDB | `app/repositories/` |
 | Indexes | Every index, defined once, created at startup | `app/repositories/indexes.py` |
 | Adapters | Outside services behind interfaces: file store (local / R2), extractor (rules / Groq LLM), embedder (hash / fastembed) | `app/adapters/`, `app/interfaces/` |
@@ -98,6 +98,7 @@ Full design, diagrams, trade-offs and requirements: **[docs/architecture.md](doc
 | GET | `/api/v1/resumes/{id}/file` | The original PDF |
 | GET | `/api/v1/resumes/by-external-id/{external_id}` | One resume by your own reference |
 | GET | `/api/v1/resumes?limit=20&cursor=…` | Newest first. `limit` ≤ 100. Follow `next_cursor` for the next page |
+| POST | `/api/v1/search/keyword` | Keyword search. Body: `q`, `filters` (skills, categories, companies, titles, locations, certifications, languages, min/max years), `sort` (`relevance`·`newest`·`experience`), `limit`, `cursor`. Each result: summary card, match % with matched/missing terms, highlights. First page: `total` and facet counts |
 | GET | `/api/v1/kb/resolve?term=k8s` | The skill a word means (with aliases, parents, ancestors), 404 if unknown |
 | GET | `/api/v1/kb/skills/{id}` | One skill. A deprecated id resolves to its replacement |
 | GET | `/api/v1/kb/candidates?status=pending` | Unknown terms waiting for review, most seen first |
@@ -106,8 +107,8 @@ Full design, diagrams, trade-offs and requirements: **[docs/architecture.md](doc
 | GET | `/api/v1/health` | Liveness |
 | GET | `/api/v1/health/ready` | 200 when MongoDB answers, 502 otherwise |
 
-Search with result snippets (the matched lines, or the full resume via the id route) arrives in
-Phase 6 (keyword + filters) and Phase 7 (NLP + similar).
+A search result is a snippet view: the matched lines (highlights) and the key facts. The full
+resume is `GET /api/v1/resumes/{id}`. NLP search and similar resumes arrive in Phase 7.
 
 Upload and KB-review routes need the `X-API-Key` header when `API_KEY` is set (always in staging and production).
 Errors are always `application/problem+json` with a stable `code`. Full docs at `/docs` when running.
@@ -115,6 +116,8 @@ Errors are always `application/problem+json` with a stable `code`. Full docs at 
 ```bash
 curl -F "file=@cv.pdf" -F "external_id=HR-42" http://localhost:8000/api/v1/resumes
 curl http://localhost:8000/api/v1/ingest-jobs/<job id>      # until status is "done"
+curl -X POST http://localhost:8000/api/v1/search/keyword -H "Content-Type: application/json" \
+  -d '{"q": "k8s python", "filters": {"categories": ["cloud"], "min_years": 3}}'
 ```
 
 ## How to run
@@ -167,13 +170,17 @@ is set. Details and choices are in [decision 005](docs/decisions/005-knowledge-b
 docker compose up -d mongo                                   # local Atlas
 python -m scripts.seed_resumes --count 11000 --uri "mongodb://localhost:27017/?directConnection=true"
 python -m scripts.index_benchmark                            # with vs without each index -> docs/indexing.md
+python -m scripts.search_benchmark                           # keyword search with vs without Atlas Search
 python -m scripts.create_indexes                             # (the app also does this at startup)
 ```
 Scripts refuse an Atlas cloud URI unless you pass `--allow-cloud`. The benchmark never runs against the cloud.
 
 ### Tests and the quality gate
 ```bash
-docker compose up -d mongo         # integration tests need local Atlas
+docker compose up -d mongo         # integration tests need local Atlas (Atlas Search included)
+# If a MongoDB service already holds port 27017, run Atlas Local on another port:
+#   MONGO_PORT=27018 docker compose up -d mongo
+#   export TEST_MONGODB_URI="mongodb://localhost:27018/?directConnection=true"
 python -m scripts.check            # lint, format, types, tests + coverage, complexity, duplication
 python -m pytest                   # tests only
 python -m scripts.export_openapi   # refresh the API contract snapshot after an additive change
