@@ -15,6 +15,7 @@ import asyncio
 import logging
 import time
 from dataclasses import dataclass, replace
+from difflib import SequenceMatcher
 
 from app.core.errors import InputValidationError, NotFoundError
 from app.core.limits import MAX_HIGHLIGHTS, MAX_SIMILAR_SKILLS, SEMANTIC_POOL
@@ -65,12 +66,30 @@ from app.services.query_phrases import (
 logger = logging.getLogger(__name__)
 
 # Words that carry no meaning in a resume search. Without this, "python and aws" would
-# match every resume containing "and" (the text clause matches any word).
+# match every resume containing "and" (the text clause matches any word), and a
+# conversational query ("i want someone who worked with rag") would list "i, want,
+# someone, worked" as missing. Never a skill word: "go", "r" and "c" are languages.
 STOPWORDS = frozenset(
     {"a", "an", "and", "or", "the", "of", "in", "on", "at", "for", "to", "with", "by"}
-    | {"from", "as", "is", "are", "be", "who", "has", "have"}
+    | {"from", "as", "is", "are", "be", "who", "has", "have", "had", "was", "were", "been"}
     | {"experience", "experienced", "year", "years", "yrs"}
+    # the recruiter talking: "i'm looking for someone who ..."
+    | {"i", "im", "me", "my", "we", "our", "us", "you", "your", "they", "their", "them"}
+    | {"want", "wants", "need", "needs", "looking", "look", "find", "search", "hire"}
+    | {"hiring", "someone", "somebody", "anyone", "person", "people", "candidate"}
+    | {"candidates", "applicant", "applicants"}
+    | {"maybe", "please", "like", "would", "could", "should", "can", "will", "also"}
+    | {"really", "very", "ideally", "preferably", "prefer", "preferred", "some", "any"}
+    | {"that", "this", "these", "those", "it", "its", "which", "whose", "whom", "but"}
+    | {"if", "so", "do", "does", "did", "not", "just", "more", "than", "about", "into"}
+    | {"good", "great", "strong", "solid", "plus", "etc", "knows", "know", "knowledge"}
+    | {"worked", "working", "work", "works", "skilled", "skills", "skill", "background"}
+    | {"familiar", "familiarity", "using", "use", "used", "role", "position", "job"}
 )
+# Long filler words, for catching their typos ("experinece", "somone"). 0.85 keeps real
+# words that merely look alike ("experiment" scores 0.80 against "experience").
+_LONG_STOPWORDS = tuple(w for w in STOPWORDS if len(w) >= 6)
+TYPO_RATIO = 0.85
 
 CARD_FIELDS = set(SearchHit.model_fields) - {"match", "highlights"}
 # Engine score vs the explained total: they come from the same clauses, so a gap means a
@@ -91,8 +110,17 @@ def exact(values: list[str]) -> list[str]:
     return [v.strip().lower() for v in values]
 
 
+def is_filler(word: str) -> bool:
+    """A stopword, or a typo of a long one."""
+    if word in STOPWORDS:
+        return True
+    return len(word) >= 5 and any(
+        SequenceMatcher(None, word, w).ratio() >= TYPO_RATIO for w in _LONG_STOPWORDS
+    )
+
+
 def meaningful(words: list[str]) -> list[str]:
-    return [w for w in words if w not in STOPWORDS]
+    return [w for w in words if not is_filler(w)]
 
 
 def card(row: SearchRow, match: MatchScore | None) -> SearchHit:

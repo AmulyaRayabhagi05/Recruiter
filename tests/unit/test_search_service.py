@@ -36,6 +36,25 @@ def test_helpers() -> None:
     assert meaningful(["python", "and", "with", "fintech"]) == ["python", "fintech"]
 
 
+def test_conversational_filler_and_its_typos_are_not_search_terms() -> None:
+    # The user's query from the UI: only the real terms may count (and show as missing).
+    words = [
+        "i",
+        "want",
+        "someone",
+        "experinece",
+        "maybe",
+        "looking",
+        "people",
+        "worked",
+        "rag",
+        "mcp",
+    ]
+    assert meaningful(words) == ["rag", "mcp"]
+    # Real words that only look like filler stay; so do short words and languages.
+    assert meaningful(["experiment", "go", "r", "somone", "lookin"]) == ["experiment", "go", "r"]
+
+
 async def test_query_is_read_through_the_kb(
     service: SearchService, repo: FakeSearchRepository
 ) -> None:
