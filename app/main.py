@@ -14,6 +14,7 @@ from app.core.config import Settings, get_settings
 from app.core.errors import register_error_handlers
 from app.core.logging import configure_logging
 from app.core.middleware import register_request_middleware
+from app.interfaces.embedder import Embedder
 from app.repositories.indexes import ensure_indexes, ensure_search_indexes
 from app.repositories.ingest_job_repository import MongoIngestJobRepository
 from app.repositories.mongo import create_client, get_database
@@ -41,6 +42,17 @@ def _start_worker(app: FastAPI, settings: Settings, stop: asyncio.Event) -> asyn
     return asyncio.create_task(worker.run_forever(stop), name="ingest-worker")
 
 
+async def warm_embedder(embedder: Embedder) -> None:
+    """Load the embedding model at startup, not on the first recruiter's search (measured
+    ~3.7 s with bge-small). Free hosts sleep when idle, so every wake-up would charge it."""
+    try:
+        await embedder.embed_query("warm up")
+    except Exception:
+        # Start anyway, as with indexes: the first search then retries the load and
+        # reports its error to that request, instead of the whole app crash-looping.
+        logger.exception("embedder.warm_failed")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Open one Mongo client, make sure indexes exist, and run the ingest worker."""
@@ -59,6 +71,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # loop helps nobody. /health/ready reports the DB as down until it answers;
         # indexes are created on the next start or with `python -m scripts.create_indexes`.
         logger.exception("indexes.ensure_failed")
+    await warm_embedder(app.state.embedder)
     stop = asyncio.Event()
     worker = _start_worker(app, settings, stop) if settings.worker_enabled else None
     try:

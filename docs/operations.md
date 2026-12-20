@@ -22,6 +22,10 @@ Every line has `ts`, `level`, `logger`, `msg`, `request_id`. Request lines (`msg
 - At startup the app creates any missing indexes. If MongoDB is unreachable it still starts and logs
   `indexes.ensure_failed` at ERROR. Fix the connection, then restart or run
   `python -m scripts.create_indexes --allow-cloud`.
+- At startup the app also loads the embedding model (~4 s with bge-small, downloaded once).
+  If that fails it still starts and logs `embedder.warm_failed` at ERROR; NLP and similar
+  searches then try the load again and fail with a 500 (`unhandled_error`) until it works
+  (usually no internet for the first download). `EMBED_THREADS` (default 4) sets the model's CPU threads.
 
 ## Has something gone wrong?
 1. Filter for **`level = ERROR`**. Anything there needs a human:
