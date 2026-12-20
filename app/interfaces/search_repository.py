@@ -22,3 +22,14 @@ class SearchRepository(Protocol):
         """For each of these resumes, the text `tests` it meets (as the search ranked
         them) and highlights of the asked words. Explains the results shown."""
         ...
+
+    async def closest(
+        self, vector: list[float], plan: SearchPlan, limit: int
+    ) -> list[tuple[str, float]]:
+        """The `limit` resumes closest in meaning to `vector` among those the plan's
+        filters may allow: (id, cosine similarity), closest first. Raises UpstreamError."""
+        ...
+
+    async def known_place(self, candidates: list[str]) -> str | None:
+        """The first candidate that some resume's location contains, if any."""
+        ...

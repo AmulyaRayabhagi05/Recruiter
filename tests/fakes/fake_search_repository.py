@@ -56,8 +56,16 @@ def keys_for(r: SearchRow, tests: list[ScoreTest]) -> set[str]:
 
 
 class FakeSearchRepository:
-    def __init__(self, rows: list[SearchRow] | None = None) -> None:
+    def __init__(
+        self,
+        rows: list[SearchRow] | None = None,
+        nearest: list[tuple[str, float]] | None = None,
+        places: set[str] | None = None,
+    ) -> None:
         self.rows = rows or []
+        self.nearest = nearest or []  # what closest() returns: (id, cosine), closest first
+        self.places = places or set()  # locations known_place() recognises
+        self.vectors: list[list[float]] = []
         self.plans: list[SearchPlan] = []
         self.calls: list[tuple[int, str | None]] = []
         self.facet_calls = 0
@@ -66,7 +74,7 @@ class FakeSearchRepository:
     async def search(self, plan: SearchPlan, limit: int, after: str | None) -> list[SearchRow]:
         self.plans.append(plan)
         self.calls.append((limit, after))
-        rows = self.rows
+        rows = [r for r in self.rows if r.id not in plan.exclude_ids]
         if plan.scoring and plan.sort is SortOrder.RELEVANCE:
             rows = sorted(rows, key=lambda r: -self._score(plan, r))  # stable, like the engine
         start = next((i + 1 for i, r in enumerate(rows) if r.token == after), 0)
@@ -88,3 +96,12 @@ class FakeSearchRepository:
     async def facets(self, plan: SearchPlan) -> tuple[int, Facets]:
         self.facet_calls += 1
         return len(self.rows), Facets(categories=[FacetBucket(value="cloud", count=len(self.rows))])
+
+    async def closest(
+        self, vector: list[float], plan: SearchPlan, limit: int
+    ) -> list[tuple[str, float]]:
+        self.vectors.append(vector)
+        return self.nearest[:limit]
+
+    async def known_place(self, candidates: list[str]) -> str | None:
+        return next((c for c in candidates if c in self.places), None)
