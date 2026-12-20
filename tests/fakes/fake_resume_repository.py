@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 
 from app.core.errors import ConflictError
 from app.interfaces.resume_repository import PageKey
-from app.models.resume import NewResume, Resume, ResumeTags
+from app.models.resume import NewResume, Resume, ResumeTags, evidence_text
 
 _BASE_TIME = datetime(2026, 1, 1, tzinfo=UTC)
 
@@ -56,6 +56,10 @@ class FakeResumeRepository:
                 skill_ancestors=r.skill_ancestors,
                 skill_categories=r.skill_categories,
                 unmapped_skills=r.unmapped_skills,
+                evidenced_skills=r.evidenced_skills,
+                evidenced_ancestors=r.evidenced_ancestors,
+                category_strength=r.category_strength,
+                evidence=evidence_text((j.title for j in r.jobs), r.sections, r.projects),
             )
             for r in self.items.values()
             if everything

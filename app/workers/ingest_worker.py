@@ -118,7 +118,8 @@ class IngestWorker:
         contact = find_contact(text)
         redacted = redact_contact(text)[:MAX_LLM_INPUT_CHARS]
         sections = split_sections(redacted)
-        resume = await self._kb.tag(await self._extractor.extract(redacted, sections))
+        resume = await self._extractor.extract(redacted, sections)
+        resume.sections = sections  # before tagging: skill evidence is read from it
+        resume = await self._kb.tag(resume)
         resume.contact = contact
-        resume.sections = sections
         return resume

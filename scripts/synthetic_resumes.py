@@ -15,9 +15,11 @@ from app.models.resume import (
     NewResume,
     Project,
     SpokenLanguage,
+    evidence_text,
 )
 from app.models.skill import SkillKind
 from app.services.kb_core import core_skills, tags_for
+from app.services.kb_service import evidence
 from app.services.resume_parser import redact_contact, split_sections
 
 FIRST = [
@@ -192,7 +194,19 @@ def make_resume(rng: random.Random, n: int) -> NewResume:
         * rng.randint(0, 1),
     )
     sections = split_sections(redact_contact(to_text(resume)))
-    return resume.model_copy(update={"sections": sections})
+    text = evidence_text((j.title for j in jobs), sections, resume.projects)
+    listed = [core_skills()[i] for i in skills]
+    shown, shown_ancestors, strength = evidence(
+        listed, text, always=[core_skills()[i] for i in project_skills]
+    )
+    return resume.model_copy(
+        update={
+            "sections": sections,
+            "evidenced_skills": shown,
+            "evidenced_ancestors": shown_ancestors,
+            "category_strength": strength,
+        }
+    )
 
 
 def to_text(r: NewResume) -> str:
@@ -201,10 +215,13 @@ def to_text(r: NewResume) -> str:
     lines = [r.name, r.headline or "", r.location or "", contact.email or "", contact.phone or ""]
     lines += contact.links
     lines += ["", "Summary", r.summary or "", "", "Experience"]
-    lines += [
-        f"{j.title}, {j.company}, {j.start:%b %Y} - {f'{j.end:%b %Y}' if j.end else 'Present'}"
-        for j in r.jobs
-    ]
+    for i, j in enumerate(r.jobs):
+        end = f"{j.end:%b %Y}" if j.end else "Present"
+        lines.append(f"{j.title}, {j.company}, {j.start:%b %Y} - {end}")
+        # Each job shows one skill in use, so some listed skills have evidence and others
+        # don't: the difference the ATS-style score is built on.
+        if i < len(r.skills):
+            lines.append(f"- Delivered production work using {r.skills[i]}.")
     lines += ["", "Education"]
     lines += [f"{e.degree} {e.field}, {e.school}, {e.year}" for e in r.education]
     lines += ["", "Skills", ", ".join(r.skills)]

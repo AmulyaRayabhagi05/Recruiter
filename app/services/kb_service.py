@@ -25,7 +25,7 @@ from app.core.limits import (
 from app.interfaces.resume_repository import ResumeRepository
 from app.interfaces.skill_proposer import SkillProposer
 from app.interfaces.skill_repository import KbCandidateRepository, SkillRepository
-from app.models.resume import Certification, NewResume, ResumeTags
+from app.models.resume import Certification, NewResume, ResumeTags, evidence_text
 from app.models.skill import (
     AcceptCandidate,
     CandidateStatus,
@@ -82,13 +82,38 @@ def retagged(row: ResumeTags, by_id: dict[str, Skill], by_term: dict[str, Skill]
     skills += [by_term[t] for t in row.unmapped_skills if t in by_term]
     ids, ancestors, categories = tags_from(skills)
     ids += [i for i in row.skills if i not in by_id]  # keep ids the KB lost track of
+    shown, shown_ancestors, strength = evidence(skills, row.evidence)
     return ResumeTags(
         id=row.id,
         skills=ids,
         skill_ancestors=ancestors,
         skill_categories=categories,
         unmapped_skills=[t for t in row.unmapped_skills if t not in by_term],
+        evidenced_skills=shown,
+        evidenced_ancestors=shown_ancestors,
+        category_strength=strength,
     )
+
+
+def skill_terms(skill: Skill) -> list[str]:
+    # Single letters ("c", "r") would match stray letters in prose; they need a listing.
+    return [k for k in unique(map(term_key, [skill.name, *skill.aliases])) if len(k) > 1]
+
+
+def evidence(
+    skills: list[Skill], text: str, always: Iterable[Skill] = ()
+) -> tuple[list[str], list[str], dict[str, int]]:
+    """(skills the work text shows, what they imply, evidenced skills per category).
+
+    A skill is evidenced when its name or an alias appears as a phrase in the experience
+    or projects text. Trade-off: short common words can give false evidence ("go"), as
+    in any ATS keyword scan."""
+    padded = f" {term_key(text)} "
+    given = {s.id for s in always}
+    shown = [s for s in skills if s.id in given or any(f" {k} " in padded for k in skill_terms(s))]
+    ids, ancestors, _ = tags_from(shown)
+    strength = Counter(c for s in shown for c in s.categories)
+    return ids, ancestors, dict(sorted(strength.items()))
 
 
 def tags_from(skills: list[Skill]) -> tuple[list[str], list[str], list[str]]:
@@ -102,6 +127,22 @@ def tags_from(skills: list[Skill]) -> tuple[list[str], list[str], list[str]]:
 def parent_choices() -> dict[str, str]:
     """What the LLM may attach new terms to: the curated categories and core skills."""
     return {s.id: s.name for s in core_skills().values()}
+
+
+def split_known(
+    listed: list[str], cert_hits: list[str], found: dict[str, Skill]
+) -> tuple[list[str], list[Skill]]:
+    """Listed terms the KB doesn't know, and the skills for every term it does."""
+    unmapped = unique(k for k in listed if k not in found)
+    return unmapped, [found[k] for k in [*listed, *cert_hits] if k in found]
+
+
+def set_evidence(resume: NewResume, direct: list[Skill], shown: list[Skill]) -> None:
+    """Fill the resume's evidence fields from its jobs, experience and projects."""
+    text = evidence_text((j.title for j in resume.jobs), resume.sections, resume.projects)
+    resume.evidenced_skills, resume.evidenced_ancestors, resume.category_strength = evidence(
+        direct, text, always=shown
+    )
 
 
 class KbService:
@@ -130,11 +171,11 @@ class KbService:
             project.skills = ids_of(usable_terms(project.skills), found)
         cert_hits = tag_certifications(resume.certifications, cert_grams, found)
 
-        listed = [*stated, *from_projects]
-        unmapped = unique(k for k in listed if k not in found)
-        direct = [found[k] for k in [*listed, *cert_hits] if k in found]
+        unmapped, direct = split_known([*stated, *from_projects], cert_hits, found)
         resume.skills, resume.skill_ancestors, resume.skill_categories = tags_from(direct)
         resume.unmapped_skills = unmapped
+        # Project skills are evidence too: they come from the projects section.
+        set_evidence(resume, direct, [found[k] for k in from_projects if k in found])
         await self._candidates.record(unmapped)
         logger.info("kb.tagged", extra={"skills": len(resume.skills), "unmapped": len(unmapped)})
         return resume
@@ -175,6 +216,17 @@ class KbService:
         covered = {w for g in hits for w in g.split()}
         skills = list({found[g].id: found[g] for g in hits}.values())
         return skills, unique(w for w in key.split() if w not in covered)
+
+    async def categories_in(self, texts: list[str]) -> dict[str, set[str]]:
+        """Recruiter categories each text points at, in one lookup: "Cyber Security
+        Analyst" -> {security}. Used to judge whether a job title fits a category."""
+        grams = {t: ngram_keys(t) for t in unique(texts)}
+        found = await self._current(
+            await self._skills.find_by_terms(unique(chain.from_iterable(grams.values())))
+        )
+        return {
+            t: {c for g in gs if g in found for c in found[g].categories} for t, gs in grams.items()
+        }
 
     async def get_skill(self, skill_id: str) -> Skill:
         skill = (await self._skills.get_many([skill_id])).get(skill_id)

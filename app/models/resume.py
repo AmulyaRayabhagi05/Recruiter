@@ -7,8 +7,10 @@ repository upgrades old versions on read so this model only ever sees the curren
 v1: identity, skills, jobs, education.
 v2: contact, certifications, projects, languages, raw section text, original file.
     (+ Phase 5: skill_ancestors, unmapped_skills, certification skills: additive with defaults.)
+    (+ Phase 6: evidenced_skills, evidenced_ancestors, category_strength: additive.)
 """
 
+from collections.abc import Iterable
 from datetime import date, datetime
 
 from pydantic import BaseModel, Field
@@ -94,6 +96,17 @@ class NewResume(BaseModel):
     unmapped_skills: list[str] = Field(
         [], description="Skills not in the knowledge base yet (queued for review)"
     )
+    # Added in Phase 6. Like an ATS, a skill only counts when the work shows it (the user's
+    # rule): listed skills that also appear in experience or projects.
+    evidenced_skills: list[str] = Field(
+        [], description="Skills that appear in work experience or projects, not only listed"
+    )
+    evidenced_ancestors: list[str] = Field(
+        [], description="What the evidenced skills imply through the KB (aws -> cloud)"
+    )
+    category_strength: dict[str, int] = Field(
+        {}, description="Evidenced skills per category: how strongly the resume fits it"
+    )
     jobs: list[Job] = []
     education: list[Education] = []
     # v2
@@ -126,3 +139,21 @@ class ResumeTags(BaseModel):
     skill_ancestors: list[str] = []
     skill_categories: list[str] = []
     unmapped_skills: list[str] = []
+    evidenced_skills: list[str] = []
+    evidenced_ancestors: list[str] = []
+    category_strength: dict[str, int] = {}
+    # Read to recompute evidence; never written back.
+    evidence: str = Field("", exclude=True)
+
+
+def evidence_text(
+    titles: Iterable[str], sections: ResumeSections | None, projects: Iterable[Project]
+) -> str:
+    """The text that shows work actually done: job titles, the experience and projects
+    sections, and each project's name, description and skills."""
+    parts = [*titles]
+    if sections:
+        parts += [sections.experience or "", sections.projects or ""]
+    for p in projects:
+        parts += [p.name, p.description or "", *p.skills]
+    return "\n".join(part for part in parts if part)
