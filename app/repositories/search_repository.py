@@ -24,6 +24,7 @@ from app.models.search import (
 )
 from app.repositories.indexes import KB_SYNONYM_MAPPING, RESUME_SEARCH_INDEX
 from app.repositories.mongo import RESUMES, Document
+from app.repositories.resume_repository import TAG_FIELDS
 
 logger = logging.getLogger(__name__)
 
@@ -54,13 +55,21 @@ HIGHLIGHT_PATHS = [
     *(p for p in TEXT_PATHS if p.startswith("sections.")),
 ]
 
-# Ranking weights for a known skill in the query. A stated skill beats a certification,
-# and both beat a skill only implied through the KB (the user's "match, rank lower").
-# Sized against text scores (~2-5 per clause on real resumes), so having more of the
-# asked-for skills outranks mentioning the words more often.
-DIRECT_BOOST = 10.0
-CERT_BOOST = 7.0
-PARENT_BOOST = 4.0
+# Ranking weights for an asked skill, ATS-style (the user's rule: a skill counts when the
+# work shows it). Used in experience/projects > implied by a skill used in work >
+# certified > only listed > implied by a listed skill. Sized against text scores (~2-5 per
+# clause), so having more of the asked-for skills in real work outranks repeating words.
+SKILL_BOOSTS = (
+    ("evidenced_skills", 10.0),
+    ("evidenced_ancestors", 6.0),
+    ("certifications.skills", 4.0),
+    ("skills", 2.0),
+    ("skill_ancestors", 1.0),
+)
+# Browsing a category ranks by how many skills used in work fall in it, damped
+# (10 * log10(1 + n): 1 -> 3.0, 3 -> 6.0, 5 -> 7.8) so ten tools don't drown everything else.
+CATEGORY_BOOST = 10.0
+TITLE_BOOST = 4.0  # a job title naming the asked category
 # Typo-tolerant text ranks below exact words. A separate clause because Atlas can't combine
 # synonyms and fuzzy in one text operator. Fewer expansions per word keep it cheap.
 FUZZY_BOOST = 0.5
@@ -86,10 +95,8 @@ ROW_FIELDS: Document = {
     "headline": 1,
     "location": 1,
     "years_experience": 1,
-    "skills": 1,
-    "skill_ancestors": 1,
-    "skill_categories": 1,
-    "unmapped_skills": 1,
+    **TAG_FIELDS,
+    "jobs": 1,  # titles and dates, for the title-fit part of the match
     "cert_skills": "$certifications.skills",
     "updated_at": 1,
     "highlights": {"$meta": "searchHighlights"},
@@ -158,10 +165,20 @@ def rank_clauses(plan: SearchPlan) -> list[Document]:
         clauses.append({"text": {**text, **synonyms}})
         fuzzy = {"text": {"query": plan.text, "path": HIGHLIGHT_PATHS, "fuzzy": FUZZY}}
         clauses.append(_boosted(fuzzy, FUZZY_BOOST))
-    weights = (("skills", DIRECT_BOOST), ("certifications.skills", CERT_BOOST))
-    for path, boost in (*weights, ("skill_ancestors", PARENT_BOOST)):
+    for path, boost in SKILL_BOOSTS:
         clauses += [_boosted({"equals": {"path": path, "value": s}}, boost) for s in plan.skills]
-    return clauses
+    categories = list(dict.fromkeys([*plan.categories, *plan.rank_categories]))
+    return clauses + [clause for c in categories for clause in category_clauses(c)]
+
+
+def category_clauses(category: str) -> list[Document]:
+    """A resume using five security tools at work ranks above one that used one, and a
+    job title naming the category ("Security Analyst") adds to it, as in the match %."""
+    path = f"category_strength.{category}"
+    strength = {"log1p": {"path": {"value": path, "undefined": 0}}}
+    score = {"function": {"multiply": [{"constant": CATEGORY_BOOST}, strength]}}
+    title = {"text": {"query": category.replace("-", " "), "path": ["jobs.title", "headline"]}}
+    return [{"exists": {"path": path, "score": score}}, _boosted(title, TITLE_BOOST)]
 
 
 def compound(plan: SearchPlan) -> Document:
@@ -169,7 +186,9 @@ def compound(plan: SearchPlan) -> Document:
     if filters := filter_clauses(plan):
         body["filter"] = filters
     if ranks := rank_clauses(plan):
-        body["should"], body["minimumShouldMatch"] = ranks, 1
+        # With query text, a result must match something in it. With filters only, the
+        # ranking clauses just order the results (browsing "cloud" keeps every cloud resume).
+        body["should"], body["minimumShouldMatch"] = ranks, 1 if plan.text else 0
     # Nothing asked: browse everything (every resume has a name).
     return {"compound": body or {"filter": [{"exists": {"path": "name"}}]}}
 
@@ -179,7 +198,7 @@ def search_stage(plan: SearchPlan, after: str | None) -> Document:
     if plan.text:
         stage["highlight"] = {"path": HIGHLIGHT_PATHS, "maxNumPassages": 1}
     sort = plan.sort
-    if sort is SortOrder.RELEVANCE and not (plan.text or plan.skills):
+    if sort is SortOrder.RELEVANCE and not rank_clauses(plan):
         sort = SortOrder.NEWEST  # nothing to rank by
     if sort in SORTS:
         stage["sort"] = SORTS[sort]

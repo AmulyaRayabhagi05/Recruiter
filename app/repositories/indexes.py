@@ -118,6 +118,11 @@ RESUME_SEARCH_DEFINITION: Document = {
             "skill_ancestors": ID,
             "skill_categories": ID,
             "unmapped_skills": ID,
+            "evidenced_skills": ID,
+            "evidenced_ancestors": ID,
+            # {category: evidenced skill count}; dynamic so every category is a number field
+            # the ranking can read (browsing "security" ranks the strongest fits first).
+            "category_strength": {"type": "document", "dynamic": True},
             "jobs": _doc(company=[TEXT, EXACT], title=[TEXT, EXACT]),
             "certifications": _doc(name=[TEXT, EXACT], skills=ID),
             "projects": _doc(name=TEXT, description=TEXT),

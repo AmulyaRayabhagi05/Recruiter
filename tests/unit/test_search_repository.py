@@ -10,10 +10,9 @@ from app.core.errors import InputValidationError, UpstreamError
 from app.models.search import SearchPlan, SkillFilter, SortOrder
 from app.repositories.indexes import KB_SYNONYM_MAPPING, RESUME_SEARCH_INDEX
 from app.repositories.search_repository import (
-    CERT_BOOST,
-    DIRECT_BOOST,
+    CATEGORY_BOOST,
     HIGHLIGHT_PATHS,
-    PARENT_BOOST,
+    SKILL_BOOSTS,
     TEXT_PATHS,
     MongoSearchRepository,
     compound,
@@ -66,20 +65,33 @@ def test_filter_clauses_cover_every_filter() -> None:
     assert filter_clauses(SearchPlan()) == []
 
 
-def test_rank_clauses_put_direct_above_certified_above_implied() -> None:
+def test_rank_clauses_put_work_evidence_first() -> None:
     clauses = rank_clauses(SearchPlan(text="aws fintech", skills=["aws"]))
     text, fuzzy, *skills = clauses
     assert text["text"]["synonyms"] == KB_SYNONYM_MAPPING
     assert text["text"]["matchCriteria"] == "any" and text["text"]["path"] == TEXT_PATHS
     assert "fuzzy" in fuzzy["text"] and "synonyms" not in fuzzy["text"]
     assert fuzzy["text"]["path"] == HIGHLIGHT_PATHS
-    boosts = {c["equals"]["path"]: c["equals"]["score"]["boost"]["value"] for c in skills}
-    assert boosts == {
-        "skills": DIRECT_BOOST,
-        "certifications.skills": CERT_BOOST,
-        "skill_ancestors": PARENT_BOOST,
-    }
-    assert DIRECT_BOOST > CERT_BOOST > PARENT_BOOST
+    boosts = [(c["equals"]["path"], c["equals"]["score"]["boost"]["value"]) for c in skills]
+    assert boosts == list(SKILL_BOOSTS)
+    assert [p for p, _ in boosts] == [
+        "evidenced_skills",
+        "evidenced_ancestors",
+        "certifications.skills",
+        "skills",
+        "skill_ancestors",
+    ]
+    assert [b for _, b in boosts] == sorted((b for _, b in boosts), reverse=True)
+
+
+def test_categories_rank_by_strength_and_title() -> None:
+    plan = SearchPlan(categories=["cloud"], rank_categories=["cloud", "operating-systems"])
+    strength, title, _, os_title = rank_clauses(plan)
+    assert strength["exists"]["path"] == "category_strength.cloud"
+    function = strength["exists"]["score"]["function"]["multiply"]
+    assert function[0] == {"constant": CATEGORY_BOOST} and "log1p" in function[1]
+    assert title["text"]["path"] == ["jobs.title", "headline"]
+    assert os_title["text"]["query"] == "operating systems"
 
 
 def test_compound_browses_everything_when_nothing_is_asked() -> None:
