@@ -1,6 +1,7 @@
 """The helper scripts other code relies on: synthetic data and the cloud guard."""
 
 import argparse
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -138,3 +139,35 @@ def test_tune_pool_table_has_a_row_per_pool() -> None:
     table = tune_pool.render({300: judged})
     assert "| 300 | 0.900 | 60 ms | 70 ms |" in table
     assert mean_precision(judged) == 0.9
+
+
+def _npm(monkeypatch: pytest.MonkeyPatch, fails: str | None = None) -> list[list[str]]:
+    """Fake npm: every script passes and prints vitest's summary, except `fails`."""
+    ran: list[list[str]] = []
+
+    def run(args: list[str], cwd: Path = check.ROOT) -> subprocess.CompletedProcess[str]:
+        ran.append(args)
+        code = 1 if args[-1] == fails else 0
+        return subprocess.CompletedProcess(args, code, " Tests  16 passed (16)\n", "boom")
+
+    monkeypatch.setattr(check.shutil, "which", lambda _: "npm")
+    monkeypatch.setattr(check, "_run", run)
+    return ran
+
+
+def test_web_check_runs_types_then_tests(monkeypatch: pytest.MonkeyPatch) -> None:
+    ran = _npm(monkeypatch)
+    assert check.check_web() == (True, "types ok; 16 passed; coverage >= 85%")
+    assert ran == [["npm", "run", "typecheck"], ["npm", "run", "coverage"]]
+
+
+def test_web_check_fails_on_a_failing_script(monkeypatch: pytest.MonkeyPatch) -> None:
+    ran = _npm(monkeypatch, fails="typecheck")
+    ok, detail = check.check_web()
+    assert not ok and detail.startswith("npm run typecheck:") and "boom" in detail
+    assert len(ran) == 1  # tests don't run on code that doesn't type-check
+
+
+def test_web_check_needs_npm(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(check.shutil, "which", lambda _: None)
+    assert check.check_web() == (False, "npm not found: install Node 22, then cd web && npm ci")

@@ -8,6 +8,8 @@ Thresholds live here and nowhere else (see the coding skill for the why).
 """
 
 import json
+import re
+import shutil
 import subprocess
 import sys
 import time
@@ -19,6 +21,7 @@ from typing import Any
 from scripts.results import load
 
 ROOT = Path(__file__).parents[1]
+WEB = ROOT / "web"
 PY = sys.executable
 
 COVERAGE_MIN_TOTAL = 85
@@ -41,8 +44,8 @@ class Result:
     seconds: float
 
 
-def _run(args: list[str]) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(args, cwd=ROOT, capture_output=True, text=True, check=False)
+def _run(args: list[str], cwd: Path = ROOT) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(args, cwd=cwd, capture_output=True, text=True, check=False)
 
 
 def _tail(text: str, lines: int = 15) -> str:
@@ -112,6 +115,22 @@ def check_duplication() -> tuple[bool, str]:
     return p.returncode == 0, "no duplicate blocks" if p.returncode == 0 else _tail(p.stdout)
 
 
+def check_web() -> tuple[bool, str]:
+    """The UI's gate: strict TypeScript, then its tests with the same coverage bar as the
+    Python code (thresholds in web/vite.config.ts). Needs `npm ci` in web/ first."""
+    npm = shutil.which("npm")  # npm.cmd on Windows, so not a bare "npm"
+    if npm is None:
+        return False, "npm not found: install Node 22, then cd web && npm ci"
+    tests = ""
+    for script in ("typecheck", "coverage"):
+        p = _run([npm, "run", script], cwd=WEB)
+        if p.returncode != 0:
+            return False, f"npm run {script}: " + _tail(p.stdout + p.stderr)
+        found = re.search(r"Tests\s+(\d+ passed)", p.stdout)
+        tests = found.group(1) if found else tests
+    return True, f"types ok; {tests or 'tests passed'}; coverage >= 85%"
+
+
 def _measured(section: str) -> tuple[dict[str, Any] | None, str]:
     found = load().get(section)
     if not found:
@@ -153,6 +172,7 @@ CHECKS: list[tuple[str, Callable[[], tuple[bool, str]], bool]] = [
     ("complexity (radon cc)", check_complexity, False),
     ("maintainability (radon mi)", check_maintainability, False),
     (f"duplication (>= {DUPLICATE_MIN_LINES} lines)", check_duplication, True),
+    ("web UI (tsc + vitest)", check_web, False),
     ("latency (p95, measured)", check_latency, False),
     ("relevance (measured)", check_relevance, False),
 ]
