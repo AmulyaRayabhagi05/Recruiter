@@ -15,7 +15,7 @@ with `python -m scripts.create_indexes`.
 | `ix_resume_skills` | `skills` ↑ (multikey) | | KB re-tag: resumes with skill X |
 | `ix_resume_unmapped` | `unmapped_skills` ↑ (multikey) | | KB re-tag after a term is accepted |
 | `resume_search` | **Atlas Search** (Lucene): text fields, skill/category tokens (listed and used-at-work), `category_strength` numbers, exact company/title/location/language, years, `updated_at`; KB synonyms | `dynamic: false` | `POST /search/keyword` and `/search/nlp`: ranking, filters, facets, highlights ([decision 006](decisions/006-keyword-search.md)) |
-| `resume_vector` | **Atlas Vector Search**: `embedding` (384 numbers, cosine), plus filter fields `years_experience`, `skills`, `skill_ancestors`, `skill_categories`, `unmapped_skills`, `certifications.skills` | exact search | Meaning for `/search/nlp` and `/resumes/{id}/similar`: the 500 closest resumes within the plan's filters ([decision 007](decisions/007-nlp-search.md)) |
+| `resume_vector` | **Atlas Vector Search**: `embedding` (384 numbers, cosine), plus filter fields `years_experience`, `skills`, `skill_ancestors`, `skill_categories`, `unmapped_skills`, `certifications.skills` | exact search | Meaning for `/search/nlp` and `/resumes/{id}/similar`: the 300 closest resumes within the plan's filters ([decision 007](decisions/007-nlp-search.md)) |
 
 Search filters live inside `resume_search`, so no separate B-tree filter indexes are needed for
 them. The embedding backfill (`scripts.embed_resumes`) walks `_id` (the default index) and

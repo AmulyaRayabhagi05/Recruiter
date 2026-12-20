@@ -41,6 +41,9 @@ FACET_SIZE = 20  # buckets per facet
 # --- NLP search ---
 QUERY_VECTOR_CACHE = 1024  # recent query embeddings kept in memory (~1.5 KB each)
 DEFAULT_SIMILAR = 5  # similar resumes shown on a resume (user's choice); more on request
-SEMANTIC_POOL = 500  # resumes closest in meaning that can earn meaning points (exact: ~30 ms)
+# Resumes closest in meaning that can earn meaning points. Tuned in Phase 8 (scripts.tune_pool,
+# docs/report.md): precision@10 was flat from 100 to 750, latency grows with the pool, and each
+# pooled resume is one clause of the search, which Atlas caps at 1,024 per query (~900 breaks).
+SEMANTIC_POOL = 300
 MAX_SIMILAR_SKILLS = 15  # a resume's used skills compared for "similar": bounds the clauses
 MAX_PLACE_WORDS = 3  # "in new york city": longest place name read after "in"
