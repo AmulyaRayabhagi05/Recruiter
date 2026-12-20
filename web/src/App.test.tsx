@@ -24,24 +24,42 @@ const SEARCH: Routes = {
 };
 
 describe("search page", () => {
-  it("shows examples before any search", () => {
-    renderAt("/", {});
-    expect(screen.getByText("Find the right candidate")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /senior python engineer in Austin/ })).toBeInTheDocument();
+  it("lists everyone before any search, with no panel open", async () => {
+    const calls = renderAt("/", SEARCH);
+    expect(await screen.findByText("1 person")).toBeInTheDocument();
+    expect(calls[0]).toMatchObject({ route: "POST /search/keyword", body: { filters: {} } });
+    expect(calls[0].body).not.toHaveProperty("q");
+    expect(screen.queryByRole("region", { name: "Preview" })).not.toBeInTheDocument();
   });
 
-  it("lists results with match %, reading and missing terms, and previews the first", async () => {
+  it("lists results with match %, reading and missing terms, and opens a profile on click", async () => {
     renderAt("/?q=senior+python&mode=nlp", SEARCH);
     expect(await screen.findByText("2 results")).toBeInTheDocument();
-    expect(screen.getByText(/Read as: python · engineer · 5\+ yrs · in austin · aws certified · senior · \+ meaning/)).toBeInTheDocument();
+    expect(screen.getByText(/Read as: python · engineer · 5\+ yrs · in austin · AWS certified · senior · \+ meaning/)).toBeInTheDocument();
     const results = screen.getByRole("region", { name: "Results" });
     expect(within(results).getByText("92%")).toHaveClass("strong");
     expect(within(results).getByText("55%")).toHaveClass("weak");
     expect(within(results).getAllByText("Missing: kubernetes")).toHaveLength(2);
+    expect(within(results).getAllByText("AWS")).toHaveLength(2); // top skills on each card
+    expect(screen.queryByRole("region", { name: "Preview" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Ada Lovelace/ }));
     const preview = screen.getByRole("region", { name: "Preview" });
     expect(await within(preview).findByRole("heading", { name: "Ada Lovelace" })).toBeInTheDocument();
     expect(within(preview).getByText(/docker/, { selector: ".chip.warn" })).toBeInTheDocument();
-    expect(within(preview).getByRole("link", { name: "Download PDF" })).toHaveAttribute("href", fileUrl(ID_A));
+    expect(within(preview).getByRole("link", { name: "Download resume (PDF)" })).toHaveAttribute("href", fileUrl(ID_A));
+    expect(within(preview).getByText("Built the billing API in Python.")).toBeInTheDocument();
+    expect(within(preview).getByRole("link", { name: "github.com/ada" })).toHaveAttribute("href", "github.com/ada");
+    expect(within(preview).getByRole("link", { name: "Rate limiter" })).toHaveAttribute("href", "https://github.com/ada/rl");
+    expect(within(preview).getByRole("link", { name: "555-0100" })).toHaveAttribute("href", "tel:5550100");
+    expect(within(preview).getByText("CI/CD")).toBeInTheDocument();
+
+    // The original file, then closing the panel.
+    await userEvent.click(within(preview).getByRole("tab", { name: "Resume" }));
+    expect(within(preview).getByTitle("Resume of Ada Lovelace")).toHaveAttribute("src", `${fileUrl(ID_A)}?inline=true`);
+    await userEvent.click(within(preview).getByRole("tab", { name: "Profile" }));
+    expect(within(preview).getByText("Professional summary")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Close preview" }));
+    expect(screen.queryByRole("region", { name: "Preview" })).not.toBeInTheDocument();
   });
 
   it("previews the result clicked", async () => {
@@ -49,13 +67,15 @@ describe("search page", () => {
     await userEvent.click(await screen.findByRole("button", { name: /Grace Hopper/ }));
     const preview = screen.getByRole("region", { name: "Preview" });
     expect(await within(preview).findByRole("heading", { name: "Grace Hopper" })).toBeInTheDocument();
-    expect(within(preview).queryByRole("link", { name: "Download PDF" })).not.toBeInTheDocument();
+    expect(within(preview).queryByRole("link", { name: /Download/ })).not.toBeInTheDocument();
+    await userEvent.click(within(preview).getByRole("tab", { name: "Resume" }));
+    expect(within(preview).getByText(/No original file/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open full profile" })).toHaveAttribute("href", `/resumes/${ID_B}`);
   });
 
   it("sends filters, and adds and removes them from the URL", async () => {
     const calls = renderAt("/?q=python&mode=keyword&skill=aws", SEARCH);
-    await screen.findByText("1 results");
+    await screen.findByText("1 result");
     expect(calls[0].body).toMatchObject({ q: "python", filters: { skills: ["aws"] } });
 
     await userEvent.selectOptions(screen.getByLabelText("Add category filter"), "cloud");
@@ -67,15 +87,16 @@ describe("search page", () => {
         min_match: 80,
       }),
     );
-    await userEvent.click(screen.getByRole("button", { name: "Remove aws" }));
+    await userEvent.click(screen.getByRole("button", { name: "Remove AWS" }));
     await userEvent.selectOptions(screen.getByLabelText("Minimum years"), "");
     await waitFor(() => expect(calls.at(-1)?.body).toMatchObject({ filters: { skills: [], categories: ["cloud"] } }));
     expect((calls.at(-1)?.body as { filters: object }).filters).not.toHaveProperty("min_years");
   });
 
   it("browses with filters only (no query)", async () => {
-    const calls = renderAt("/?category=cloud&mode=keyword", SEARCH);
-    await screen.findByText("1 results");
+    const calls = renderAt("/?category=cloud&mode=nlp", SEARCH);
+    await screen.findByText("1 person");
+    expect(calls[0].route).toBe("POST /search/keyword");
     expect(calls[0].body).toMatchObject({ filters: { categories: ["cloud"] } });
     expect(calls[0].body).not.toHaveProperty("q");
   });
@@ -88,15 +109,15 @@ describe("search page", () => {
           ? { body: page([hit(ID_B, "Grace Hopper")]) }
           : { body: page([hit(ID_A, "Ada Lovelace")], { next_cursor: "c1", total: 2 }) },
     });
-    await userEvent.click(await screen.findByRole("button", { name: "Show more results" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Show more" }));
     expect(await screen.findByRole("button", { name: /Grace Hopper/ })).toBeInTheDocument();
     expect(calls.find((c) => c.route === "POST /search/nlp" && c.body && (c.body as { cursor?: string }).cursor === "c1")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Show more results" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Show more" })).not.toBeInTheDocument();
   });
 
   it("finds one resume by id, without filters", async () => {
     renderAt(`/?q=${ID_A}&mode=id`, SEARCH);
-    expect(await screen.findByText("1 results")).toBeInTheDocument();
+    expect(await screen.findByText("1 result")).toBeInTheDocument();
     expect(screen.queryByLabelText("Minimum years")).not.toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "Ada Lovelace" })).toBeInTheDocument();
   });
@@ -113,13 +134,14 @@ describe("search page", () => {
 
   it("submits the header search with its mode", async () => {
     const calls = renderAt("/", SEARCH);
+    await screen.findByText("1 person");
     await userEvent.selectOptions(screen.getByLabelText("Search mode"), "keyword");
     await userEvent.click(screen.getByRole("button", { name: "Search" })); // empty: ignored
-    expect(calls).toHaveLength(0);
+    expect(calls).toHaveLength(1);
     await userEvent.type(screen.getByLabelText("Search resumes"), " python ");
     await userEvent.click(screen.getByRole("button", { name: "Search" }));
-    await screen.findByText("1 results");
-    expect(calls[0]).toMatchObject({ route: "POST /search/keyword", body: { q: "python" } });
+    await screen.findByText("1 result");
+    expect(calls.at(-1)).toMatchObject({ route: "POST /search/keyword", body: { q: "python" } });
   });
 });
 
@@ -130,10 +152,10 @@ describe("resume page", () => {
       [`POST /resumes/${ID_A}/similar`]: { body: page([hit(ID_B, "Grace Hopper", 88), hit("c".repeat(24), "Alan Turing", null)]) },
     });
     expect(await screen.findByRole("heading", { name: "Ada Lovelace" })).toBeInTheDocument();
-    for (const text of ["Acme", "UT Austin", "Pipeline", "AWS Solutions Architect", "English (native), Spanish", "555-0100 · github.com/ada"]) {
-      expect(screen.getByText(text, { exact: false })).toBeInTheDocument();
+    for (const text of ["Acme", "UT Austin", "Pipeline", "AWS Solutions Architect", "English (native), Spanish", "555-0100", "github.com/ada"]) {
+      expect(screen.getAllByText(text, { exact: false })[0]).toBeInTheDocument();
     }
-    expect(screen.getByRole("link", { name: "Email" })).toHaveAttribute("href", "mailto:ada@example.com");
+    expect(screen.getByRole("link", { name: "ada@example.com" })).toHaveAttribute("href", "mailto:ada@example.com");
     const side = screen.getByRole("complementary", { name: "Similar resumes" });
     expect(await within(side).findByText("88%")).toBeInTheDocument();
     expect(within(side).getByRole("link", { name: /Alan Turing/ })).toBeInTheDocument();
@@ -177,12 +199,13 @@ describe("api and format", () => {
     expect(years(null)).toBeNull();
     expect(years(1)).toBe("1 yr experience");
     expect(years(6.25)).toBe("6.3 yrs experience");
-    expect(jobDates({ company: "", title: "", start: null, end: null })).toBe("Present");
-    expect(jobDates({ company: "", title: "", start: "2020-01-01", end: "2021-06-01" })).toBe("Jan 2020 – Jun 2021");
+    expect(jobDates({ company: "", title: "", start: null, end: null, bullets: [] })).toBe("Present");
+    expect(jobDates({ company: "", title: "", start: "2020-01-01", end: "2021-06-01", bullets: [] })).toBe("Jan 2020 – Jun 2021");
     expect(initials("Ada King Lovelace")).toBe("AL");
     expect(initials("Plato")).toBe("P");
     expect(initials(" ")).toBe("?");
     expect([band(80), band(60), band(59)]).toEqual(["strong", "fair", "weak"]);
     expect(label("machine-learning")).toBe("machine learning");
+    expect(label("cplusplus")).toBe("C++");
   });
 });

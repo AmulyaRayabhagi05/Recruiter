@@ -30,7 +30,15 @@ export function band(total: number): "strong" | "fair" | "weak" {
   return total >= 60 ? "fair" : "weak";
 }
 
+// KB ids that don't read as words once the dashes go.
+const NAMES: Record<string, string> = {
+  cplusplus: "C++", csharp: "C#", dotnet: ".NET", nodejs: "Node.js", "ci-cd": "CI/CD",
+  "rest-api": "REST API", "aws-s3": "AWS S3", "aws-ec2": "AWS EC2", "aws-lambda": "AWS Lambda",
+  "github-actions": "GitHub Actions", "power-bi": "Power BI", llm: "LLM", nlp: "NLP",
+  sql: "SQL", aws: "AWS", gcp: "GCP", ios: "iOS", "sql-server": "SQL Server",
+};
+
 /** KB ids are lower-case with dashes ("machine-learning"): show them as words. */
 export function label(id: string): string {
-  return id.replace(/[-_]/g, " ");
+  return NAMES[id] ?? id.replace(/[-_]/g, " ");
 }

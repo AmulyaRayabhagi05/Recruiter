@@ -1,6 +1,8 @@
 import type { SearchHit } from "../api";
-import { initials, years } from "../format";
+import { initials, label, years } from "../format";
 import { MatchBadge } from "./MatchBreakdown";
+
+const TOP_SKILLS = 6;
 
 /** Snippet view of one result: who, top facts, and where the search words matched. */
 export function ResultCard({
@@ -27,7 +29,15 @@ export function ResultCard({
           {facts.length > 0 && <span className="muted small">{facts.join(" · ")}</span>}
           {snippet && (
             <span className="snippet small">
-              <em>{snippet.section}:</em> {snippet.snippet}
+              {/* Highlights can start mid-line ("… . - Built"): trim the leftover punctuation. */}
+              <em>{snippet.section}:</em> {snippet.snippet.replace(/^[\s.,;:•-]+/, "")}
+            </span>
+          )}
+          {hit.skills.length > 0 && (
+            <span className="chips mini">
+              {hit.skills.slice(0, TOP_SKILLS).map((s) => (
+                <span key={s} className="chip">{label(s)}</span>
+              ))}
             </span>
           )}
           {hit.match && hit.match.missing.length > 0 && (

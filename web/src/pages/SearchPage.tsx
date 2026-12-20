@@ -8,12 +8,6 @@ import { ResumeView } from "../components/ResumeView";
 import { label } from "../format";
 import { useLoad } from "../useLoad";
 
-export const EXAMPLES = [
-  "senior python engineer in Austin, 5+ years, AWS certified",
-  "data scientist with machine learning and sql",
-  "react developer under 3 years",
-];
-
 // Search state lives in the URL (vs component state): a recruiter can bookmark or share a
 // search, and Back returns to the previous one.
 function readFilters(params: URLSearchParams): Filters {
@@ -68,18 +62,24 @@ export function SearchPage() {
   const mode = (params.get("mode") ?? "nlp") as SearchMode | "id";
   const filters = readFilters(params);
   const request = toRequest(q, filters);
-  const asked = q !== "" || filters.skill.length + filters.category.length + filters.location.length > 0 || filters.min_years !== "";
-  const key = asked ? JSON.stringify([mode, request]) : null;
+  // Nothing asked yet: list everyone (newest first) instead of an empty page. Keyword
+  // search with no words browses; it is the same call the filters then narrow.
+  const asked = q !== "";
+  const searchMode: SearchMode = asked && mode !== "id" ? mode : "keyword";
+  const key = JSON.stringify([mode, request]);
 
-  const first = useLoad(key, () => (mode === "id" ? getResume(q).then(pageOf) : search(mode, request)));
-  const [more, setMore] = useState<{ key: string | null; items: SearchHit[]; cursor: string | null }>();
+  const first = useLoad(key, () =>
+    asked && mode === "id" ? getResume(q).then(pageOf) : search(searchMode, request),
+  );
+  const [more, setMore] = useState<{ key: string; items: SearchHit[]; cursor: string | null }>();
   const [loadingMore, setLoadingMore] = useState(false);
   const [picked, setPicked] = useState<string | null>(null);
 
   const extra = more?.key === key ? more : undefined;
   const items = [...(first.data?.items ?? []), ...(extra?.items ?? [])];
   const cursor = extra ? extra.cursor : (first.data?.next_cursor ?? null);
-  const selected = items.find((h) => h.id === picked) ?? items[0];
+  // The side panel opens on a click; an ID search opens its one resume straight away.
+  const selected = items.find((h) => h.id === picked) ?? (mode === "id" && asked ? items[0] : undefined);
   const preview = useLoad(selected?.id ?? null, () => getResume(selected!.id));
 
   function update(change: (p: URLSearchParams) => void) {
@@ -91,34 +91,15 @@ export function SearchPage() {
   async function loadMore() {
     setLoadingMore(true);
     try {
-      const page = await search(mode as SearchMode, { ...request, cursor: cursor ?? undefined });
+      const page = await search(searchMode, { ...request, cursor: cursor ?? undefined });
       setMore({ key, items: [...(extra?.items ?? []), ...page.items], cursor: page.next_cursor });
     } finally {
       setLoadingMore(false);
     }
   }
 
-  if (!asked) {
-    return (
-      <div className="welcome card">
-        <h1>Find the right candidate</h1>
-        <p className="muted">
-          Search in plain language, by keywords, or by resume ID. Every result shows how well it
-          matches and what it's missing.
-        </p>
-        <p className="small">Try:</p>
-        <ul className="plain examples">
-          {EXAMPLES.map((example) => (
-            <li key={example}>
-              <Link to={`/?q=${encodeURIComponent(example)}&mode=nlp`}>{example}</Link>
-            </li>
-          ))}
-        </ul>
-      </div>
-    );
-  }
-
   const understood = first.data ? readAs(first.data.understood) : [];
+  const count = first.data?.total ?? items.length;
   return (
     <div className="search-page">
       {mode !== "id" && (
@@ -136,13 +117,15 @@ export function SearchPage() {
           onSet={(k, v) => update((p) => (v ? p.set(k, v) : p.delete(k)))}
         />
       )}
-      <div className="split">
+      <div className={`split ${selected ? "open" : ""}`}>
         <section className="card list" aria-label="Results">
           <header className="list-head">
-            {first.loading && <span className="muted">Searching…</span>}
+            {first.loading && <span className="muted">Loading…</span>}
             {first.data && (
               <>
-                <strong>{first.data.total?.toLocaleString() ?? items.length} results</strong>
+                <strong>
+                  {count.toLocaleString()} {asked ? (count === 1 ? "result" : "results") : count === 1 ? "person" : "people"}
+                </strong>
                 {understood.length > 0 && <span className="muted small">Read as: {understood.join(" · ")}</span>}
               </>
             )}
@@ -158,21 +141,24 @@ export function SearchPage() {
           </ul>
           {cursor && (
             <button className="btn more" onClick={loadMore} disabled={loadingMore}>
-              {loadingMore ? "Loading…" : "Show more results"}
+              {loadingMore ? "Loading…" : "Show more"}
             </button>
           )}
         </section>
-        <section className="preview" aria-label="Preview">
-          {selected && (
+        {selected && (
+          <section className="preview" aria-label="Preview">
             <div className="preview-head">
               <Link className="btn" to={`/resumes/${selected.id}`}>
                 Open full profile
               </Link>
+              <button className="close" aria-label="Close preview" onClick={() => setPicked(null)}>
+                ✕
+              </button>
             </div>
-          )}
-          {preview.error && <p className="error card" role="alert">{preview.error}</p>}
-          {preview.data && <ResumeView resume={preview.data} match={selected?.match} />}
-        </section>
+            {preview.error && <p className="error card" role="alert">{preview.error}</p>}
+            {preview.data && <ResumeView key={preview.data.id} resume={preview.data} match={selected.match} />}
+          </section>
+        )}
       </div>
     </div>
   );

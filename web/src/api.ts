@@ -91,6 +91,7 @@ export interface Job {
   title: string;
   start: string | null;
   end: string | null;
+  bullets: string[];
 }
 
 export interface Resume {
