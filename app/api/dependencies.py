@@ -12,6 +12,7 @@ from pymongo.asynchronous.database import AsyncDatabase
 
 from app.core.config import Settings, get_settings
 from app.core.errors import UnauthorizedError
+from app.interfaces.embedder import Embedder
 from app.interfaces.file_store import FileStore
 from app.interfaces.ingest_job_repository import IngestJobRepository
 from app.interfaces.resume_repository import ResumeRepository
@@ -36,6 +37,11 @@ def get_database(request: Request) -> AsyncDatabase[Document]:
 def get_file_store(request: Request) -> FileStore:
     store: FileStore = request.app.state.file_store  # set by the lifespan in app.main
     return store
+
+
+def get_embedder(request: Request) -> Embedder:
+    embedder: Embedder = request.app.state.embedder  # set by the lifespan in app.main
+    return embedder
 
 
 def get_db_ping(
@@ -100,8 +106,10 @@ def get_search_repository(
 def get_search_service(
     repo: SearchRepository = Depends(get_search_repository),
     kb: KbService = Depends(get_kb_service),
+    embedder: Embedder = Depends(get_embedder),
+    resumes: ResumeRepository = Depends(get_resume_repository),
 ) -> SearchService:
-    return SearchService(repo, kb)
+    return SearchService(repo, kb, embedder, resumes)
 
 
 def require_api_key(

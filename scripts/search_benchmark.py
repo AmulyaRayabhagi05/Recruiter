@@ -21,9 +21,11 @@ from typing import Any
 
 from pymongo.asynchronous.collection import AsyncCollection
 
+from app.adapters.hash_embedder import HashEmbedder
 from app.core.logging import configure_logging
-from app.models.search import SearchFilters, SearchPlan, SearchRequest
+from app.models.search import SearchFilters, SearchPlan, SearchRequest, SimilarRequest
 from app.repositories.indexes import (
+    EMBEDDING_DIM,
     RESUME_SEARCH_INDEX,
     ensure_indexes,
     ensure_search_indexes,
@@ -38,6 +40,7 @@ from app.repositories.search_repository import (
     search_stage,
 )
 from app.repositories.skill_repository import MongoKbCandidateRepository, MongoSkillRepository
+from app.services.embedding_service import embed_stale
 from app.services.kb_core import core_skills
 from app.services.kb_service import KbService
 from app.services.search_service import SearchService
@@ -118,24 +121,58 @@ def comparisons(
     ]
 
 
-def service_cases() -> list[tuple[str, SearchRequest, bool]]:
-    """(name, request, measure its second page instead of the first)."""
+def service_cases() -> list[tuple[str, str, SearchRequest, bool]]:
+    """(name, keyword or nlp, request, measure its second page instead of the first)."""
     cloud_5y = SearchFilters(categories=["cloud"], min_years=5)
+    senior = "senior python engineer in austin, 5+ years"
     return [
-        ("`k8s` (synonym) + facets", SearchRequest(q="k8s"), False),
-        ("`python and aws engineer` + facets", SearchRequest(q="python and aws engineer"), False),
-        ("Filters only: cloud, 5+ years + facets", SearchRequest(filters=cloud_5y), False),
-        ("`cloud`, page 2 (no facets)", SearchRequest(q="cloud"), True),
+        ("`k8s` (synonym) + facets", "keyword", SearchRequest(q="k8s"), False),
+        (
+            "`python and aws engineer` + facets",
+            "keyword",
+            SearchRequest(q="python and aws engineer"),
+            False,
+        ),
+        (
+            "Filters only: cloud, 5+ years + facets",
+            "keyword",
+            SearchRequest(filters=cloud_5y),
+            False,
+        ),
+        ("`cloud`, page 2 (no facets)", "keyword", SearchRequest(q="cloud"), True),
+        (
+            "NLP `data scientist machine learning` + facets",
+            "nlp",
+            SearchRequest(q="data scientist machine learning"),
+            False,
+        ),
+        (f"NLP `{senior}` + facets", "nlp", SearchRequest(q=senior), False),
+        (
+            "NLP `aws certified devops engineer`, page 2",
+            "nlp",
+            SearchRequest(q="aws certified devops engineer"),
+            True,
+        ),
     ]
 
 
 async def run_service(
-    service: SearchService, request: SearchRequest, page_two: bool
+    service: SearchService, kind: str, request: SearchRequest, page_two: bool
 ) -> Callable[[], Awaitable[Any]]:
+    search = service.nlp if kind == "nlp" else service.keyword
     if page_two:
-        first = await service.keyword(request)
+        first = await search(request)
         request = request.model_copy(update={"cursor": first.next_cursor})
-    return lambda: service.keyword(request)
+    return lambda: search(request)
+
+
+async def similar_case(
+    service: SearchService, col: AsyncCollection[Document]
+) -> Callable[[], Awaitable[Any]]:
+    some = await col.find_one({}, {"_id": 1})
+    if some is None:
+        raise SystemExit("No resumes to find similar ones for")
+    return lambda: service.similar(str(some["_id"]), SimilarRequest())
 
 
 def _ms(t: Timing) -> str:
@@ -160,8 +197,9 @@ def render(
     ]
     lines += [
         "",
-        "**Whole keyword search** (`SearchService.keyword`: KB lookup, search, highlights, "
-        "match %, facets on page 1):",
+        "**Whole search** (`SearchService`: KB lookup, search, highlights, match %, facets "
+        "on page 1; NLP adds phrase reading and the exact vector search for meaning, with "
+        "query vectors cached after the first call, which costs ~50 ms with bge-small):",
         "",
         "| Request | Median / p95 |",
         "|---|---|",
@@ -181,6 +219,8 @@ async def prepare(args: argparse.Namespace) -> None:
         skills = MongoSkillRepository(db)
         await skills.replace_all(list(core_skills().values()))
         await skills.save_synonyms(list(core_skills().values()))
+        # Fake vectors (fast to make): vector search costs the same whatever they mean.
+        await embed_stale(MongoResumeRepository(db), HashEmbedder(EMBEDDING_DIM), batch=500)
         await ensure_indexes(db)
         await ensure_search_indexes(db)
         await wait_until_searchable(db, args.count, INDEX_WAIT_S)
@@ -201,11 +241,14 @@ async def main(args: argparse.Namespace) -> None:
         ]
         resumes = MongoResumeRepository(db)
         kb = KbService(MongoSkillRepository(db), MongoKbCandidateRepository(db), resumes)
-        service = SearchService(MongoSearchRepository(db), kb)
+        service = SearchService(MongoSearchRepository(db), kb, HashEmbedder(EMBEDDING_DIM), resumes)
         svc = [
-            (name, await timed(await run_service(service, req, page_two), args.runs))
-            for name, req, page_two in service_cases()
+            (name, await timed(await run_service(service, kind, req, page_two), args.runs))
+            for name, kind, req, page_two in service_cases()
         ]
+        svc.append(
+            ("Similar resumes (5)", await timed(await similar_case(service, col), args.runs))
+        )
     finally:
         await client.close()
 

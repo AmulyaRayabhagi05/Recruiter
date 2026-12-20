@@ -151,9 +151,40 @@ RESUME_SEARCH_DEFINITION: Document = {
     ],
 }
 
-SEARCH_INDEXES = {
-    RESUMES: [SearchIndexModel(definition=RESUME_SEARCH_DEFINITION, name=RESUME_SEARCH_INDEX)],
-}
+# --- Atlas Vector Search (meaning: NLP search and similar resumes) ---
+
+RESUME_VECTOR_INDEX = "resume_vector"
+EMBEDDING_DIM = 384  # bge-small-en-v1.5
+# Filters the vector search can apply while it searches, so "closest in meaning" is
+# among the resumes the search's filters allow. Only filters stored exactly as the search
+# index reads them (ids, numbers); the rest narrow the keyword side only.
+VECTOR_FILTER_PATHS = (
+    "years_experience",
+    "skills",
+    "skill_ancestors",
+    "skill_categories",
+    "unmapped_skills",
+    "certifications.skills",
+)
+
+
+def vector_definition(dim: int) -> Document:
+    # cosine (vs dotProduct): the same ranking for unit vectors, and it still works if a
+    # future model's vectors aren't normalised.
+    vector = {"type": "vector", "path": "embedding", "numDimensions": dim, "similarity": "cosine"}
+    return {"fields": [vector, *({"type": "filter", "path": p} for p in VECTOR_FILTER_PATHS)]}
+
+
+def search_indexes(dim: int) -> dict[str, list[SearchIndexModel]]:
+    return {
+        RESUMES: [
+            SearchIndexModel(definition=RESUME_SEARCH_DEFINITION, name=RESUME_SEARCH_INDEX),
+            SearchIndexModel(
+                definition=vector_definition(dim), name=RESUME_VECTOR_INDEX, type="vectorSearch"
+            ),
+        ],
+    }
+
 
 SEARCH_NOT_ENABLED = 31082  # plain MongoDB (no Atlas Search), e.g. a local mongod
 
@@ -175,7 +206,7 @@ def contains(actual: object, wanted: object) -> bool:
     return actual == wanted
 
 
-async def ensure_search_indexes(db: AsyncDatabase[Document]) -> list[str]:
+async def ensure_search_indexes(db: AsyncDatabase[Document], dim: int = EMBEDDING_DIM) -> list[str]:
     """Create missing search indexes and update changed ones; returns their names.
 
     Atlas builds them in the background (seconds for 11k resumes), so this returns before
@@ -183,7 +214,7 @@ async def ensure_search_indexes(db: AsyncDatabase[Document]) -> list[str]:
     nothing: the rest of the app still works, and keyword search answers 502."""
     changed: list[str] = []
     try:
-        for collection, models in SEARCH_INDEXES.items():
+        for collection, models in search_indexes(dim).items():
             changed += await _ensure_search(db, collection, models)
     except OperationFailure as exc:
         if exc.code != SEARCH_NOT_ENABLED:
@@ -231,7 +262,8 @@ async def _synonyms_ready(col: AsyncCollection[Document]) -> bool:
 
 
 async def wait_until_searchable(db: AsyncDatabase[Document], count: int, timeout_s: float) -> None:
-    """Wait until the resume search index is queryable and holds `count` resumes.
+    """Wait until every resume search index is queryable and the keyword one holds
+    `count` resumes.
 
     Atlas Search builds in the background and trails writes by about a second, so the
     benchmark and the tests call this before searching. Raises TimeoutError."""
@@ -241,8 +273,8 @@ async def wait_until_searchable(db: AsyncDatabase[Document], count: int, timeout
     stage = {"$searchMeta": {"index": RESUME_SEARCH_INDEX, **exists}}
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
-        indexes = [ix async for ix in await col.list_search_indexes(RESUME_SEARCH_INDEX)]
-        if indexes and indexes[0].get("queryable"):
+        indexes = [ix async for ix in await col.list_search_indexes()]
+        if indexes and all(ix.get("queryable") for ix in indexes):
             meta = [m async for m in await col.aggregate([stage])]
             if meta and meta[0]["count"]["total"] == count and await _synonyms_ready(col):
                 return

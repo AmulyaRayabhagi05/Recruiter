@@ -37,3 +37,10 @@ MAX_YEARS = 60
 MAX_CURSOR_LEN = 500
 MAX_HIGHLIGHTS = 3  # snippets per result: enough to see why it matched
 FACET_SIZE = 20  # buckets per facet
+
+# --- NLP search ---
+QUERY_VECTOR_CACHE = 1024  # recent query embeddings kept in memory (~1.5 KB each)
+DEFAULT_SIMILAR = 5  # similar resumes shown on a resume (user's choice); more on request
+SEMANTIC_POOL = 500  # resumes closest in meaning that can earn meaning points (exact: ~30 ms)
+MAX_SIMILAR_SKILLS = 15  # a resume's used skills compared for "similar": bounds the clauses
+MAX_PLACE_WORDS = 3  # "in new york city": longest place name read after "in"

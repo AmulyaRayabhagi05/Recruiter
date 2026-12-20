@@ -1,12 +1,21 @@
 import pytest
 
-from app.core.errors import InputValidationError
+from app.adapters.hash_embedder import HashEmbedder
+from app.core.errors import InputValidationError, NotFoundError
 from app.core.limits import MAX_HIGHLIGHTS
-from app.models.search import MatchVia, SearchFilters, SearchRequest, SortOrder
+from app.models.resume import TitleLevels
+from app.models.search import (
+    MatchVia,
+    SearchFilters,
+    SearchRequest,
+    SimilarRequest,
+    SortOrder,
+    TestKind,
+)
 from app.services.kb_core import core_skills
 from app.services.kb_service import KbService
 from app.services.search_service import SearchService, exact, meaningful, query_plan
-from tests.fakes.fake_resume_repository import FakeResumeRepository
+from tests.fakes.fake_resume_repository import FakeResumeRepository, new_resume
 from tests.fakes.fake_search_repository import FakeSearchRepository, highlight, row
 from tests.fakes.fake_skill_repository import FakeKbCandidateRepository, FakeSkillRepository
 
@@ -19,7 +28,7 @@ def repo() -> FakeSearchRepository:
 @pytest.fixture
 def service(repo: FakeSearchRepository) -> SearchService:
     kb = KbService(FakeSkillRepository(), FakeKbCandidateRepository(), FakeResumeRepository())
-    return SearchService(repo, kb)
+    return SearchService(repo, kb, HashEmbedder(8), FakeResumeRepository())
 
 
 def test_helpers() -> None:
@@ -93,7 +102,9 @@ async def test_hits_carry_match_and_a_few_highlights(repo: FakeSearchRepository)
     hits = [highlight("experience", "Python")] * (MAX_HIGHLIGHTS + 2)
     repo.rows = [row(1, skills=["python"], evidenced_skills=["python"], highlights=hits)]
     kb = KbService(FakeSkillRepository(), FakeKbCandidateRepository(), FakeResumeRepository())
-    page = await SearchService(repo, kb).keyword(SearchRequest(q="python fintech"))
+    page = await SearchService(repo, kb, HashEmbedder(8), FakeResumeRepository()).keyword(
+        SearchRequest(q="python fintech")
+    )
     hit = page.items[0]
     assert len(hit.highlights) == MAX_HIGHLIGHTS
     assert hit.match is not None and hit.match.missing == ["fintech"]
@@ -120,7 +131,8 @@ async def test_filter_skills_count_toward_the_match(
 def test_query_plan_keeps_query_skills_for_matching() -> None:
     skills = core_skills()
     request = SearchRequest(q="the cloud", filters=SearchFilters(skills=["python"]))
-    plan = query_plan(request, [skills["cloud"]], {"python": skills["python"]})
+    known = {"python": skills["python"]}
+    plan = query_plan(request.q, request.filters, request.sort, [skills["cloud"]], known)
     assert plan.text == "cloud" and plan.skills == ["cloud"]  # required skills are filters
 
 
@@ -195,3 +207,135 @@ async def test_score_drift_is_logged(
     repo.rows = [row(1, evidenced_skills=["aws"], score=40.0)]  # engine says 40, clauses 100
     await service.keyword(SearchRequest(q="aws"))
     assert "search.score_drift" in caplog.messages
+
+
+# --- NLP search ---
+
+
+def _service(repo: FakeSearchRepository, resumes: FakeResumeRepository) -> SearchService:
+    kb = KbService(FakeSkillRepository(), FakeKbCandidateRepository(), resumes)
+    return SearchService(repo, kb, HashEmbedder(8), resumes)
+
+
+async def test_nlp_reads_years_places_certs_and_seniority() -> None:
+    repo = FakeSearchRepository([row(1)], places={"austin"})
+    service = _service(repo, FakeResumeRepository())
+    page = await service.nlp(
+        SearchRequest(q="Senior AWS certified python engineer in Austin, 5+ years")
+    )
+    u = page.understood
+    assert (u.min_years, u.max_years, u.locations, u.certifications) == (
+        5,
+        None,
+        ["austin"],
+        ["aws"],
+    )
+    assert (u.seniority, u.skills, u.words, u.meaning) == (
+        "senior",
+        ["aws", "python"],
+        ["engineer"],
+        True,
+    )
+    plan = repo.plans[0]
+    assert plan.places == ["austin"] and plan.min_years == 5 and plan.cert_skills == ["aws"]
+    assert plan.text == "aws python engineer"  # the phrases read are not words to match
+    # A years filter was read, so "senior" scores titles only (the filter decides years).
+    assert not any(t.kind is TestKind.YEARS for c in plan.scoring for t in c.must)
+    assert repo.vectors  # the query's meaning was looked up
+
+
+async def test_nlp_seniority_alone_scores_years_and_hides_no_one() -> None:
+    repo = FakeSearchRepository([row(1, years_experience=1.0), row(2, years_experience=9.0)])
+    page = await _service(repo, FakeResumeRepository()).nlp(SearchRequest(q="senior"))
+    plan = repo.plans[0]
+    assert plan.min_years is None and plan.text is None  # nobody filtered out
+    assert [h.years_experience for h in page.items] == [9.0, 1.0]  # the senior one first
+    assert page.items[0].match and page.items[0].match.experience == 100
+
+
+async def test_nlp_in_a_word_that_is_no_place_stays_a_word() -> None:
+    repo = FakeSearchRepository([row(1)], places={"austin"})
+    page = await _service(repo, FakeResumeRepository()).nlp(
+        SearchRequest(q="kubernetes in fintech")
+    )
+    assert page.understood.locations == [] and page.understood.words == ["fintech"]
+    assert repo.plans[0].places == []
+
+
+async def test_nlp_explicit_years_win_and_unknown_certs_are_words() -> None:
+    repo = FakeSearchRepository([row(1)])
+    request = SearchRequest(q="cissp certified 2+ years", filters=SearchFilters(max_years=8))
+    page = await _service(repo, FakeResumeRepository()).nlp(request)
+    assert (page.understood.min_years, page.understood.max_years) == (None, 8)
+    assert page.understood.certifications == [] and page.understood.words == ["cissp"]
+
+
+async def test_nlp_meaning_ranks_closer_resumes_higher() -> None:
+    near, far = row(1), row(2)
+    repo = FakeSearchRepository([far, near], nearest=[(near.id, 0.85), (far.id, 0.6)])
+    page = await _service(repo, FakeResumeRepository()).nlp(SearchRequest(q="platform engineer"))
+    assert [h.id for h in page.items] == [near.id, far.id]
+    first = page.items[0].match
+    assert first and first.meaning == 100 and page.items[1].match.meaning == 0  # type: ignore[union-attr]
+
+
+async def test_nlp_with_only_filters_has_no_meaning() -> None:
+    repo = FakeSearchRepository([row(1)])
+    page = await _service(repo, FakeResumeRepository()).nlp(SearchRequest(q="5+ years"))
+    assert page.understood.meaning is False and not repo.vectors
+
+
+# --- similar resumes ---
+
+
+async def _source(resumes: FakeResumeRepository) -> str:
+    source = new_resume(
+        evidenced_skills=["python", "aws"],
+        years_experience=6.0,
+        titles=TitleLevels(now="Data Engineer"),
+    )
+    [rid] = await resumes.insert_many([source], [[1.0, 0.0]], "hash-8")
+    return rid
+
+
+async def test_similar_scores_skills_years_title_and_meaning_never_itself() -> None:
+    resumes = FakeResumeRepository()
+    rid = await _source(resumes)
+    alike = row(
+        2,
+        evidenced_skills=["python", "aws"],
+        years_experience=5.0,
+        titles=TitleLevels(now="Data Engineer"),
+        highlights=[highlight("x", "data", "engineer")],
+    )
+    other = row(3, evidenced_skills=["java"], years_experience=20.0)
+    itself = row(1).model_copy(update={"id": rid})
+    repo = FakeSearchRepository(
+        [other, itself, alike], nearest=[(rid, 1.0), (alike.id, 0.95), (other.id, 0.7)]
+    )
+    page = await _service(repo, resumes).similar(rid, SimilarRequest())
+    assert [h.id for h in page.items] == [alike.id, other.id]  # not the resume itself
+    assert repo.plans[0].exclude_ids == [rid]
+    assert page.understood.skills == ["python", "aws"] and page.understood.words == [
+        "data",
+        "engineer",
+    ]
+    best = page.items[0].match
+    assert best and (best.skills, best.experience, best.meaning) == (100, 100, 100)
+    assert page.total is None and page.facets is None  # no counts for a few similar people
+
+
+async def test_similar_without_a_vector_skips_meaning() -> None:
+    resumes = FakeResumeRepository()
+    [rid] = await resumes.insert_many([new_resume(evidenced_skills=["python"])])
+    repo = FakeSearchRepository([row(2, evidenced_skills=["python"])])
+    page = await _service(repo, resumes).similar(rid, SimilarRequest(limit=1))
+    assert page.understood.meaning is False and not repo.vectors
+    assert page.items[0].match and page.items[0].match.meaning is None
+
+
+async def test_similar_to_a_missing_resume_is_not_found() -> None:
+    with pytest.raises(NotFoundError):
+        await _service(FakeSearchRepository(), FakeResumeRepository()).similar(
+            "f" * 24, SimilarRequest()
+        )

@@ -1,4 +1,5 @@
-"""Atlas Search implementation of SearchRepository (keyword search, facets, highlights).
+"""Atlas Search implementation of SearchRepository (keyword search, facets, highlights,
+and the vector search that finds the resumes closest in meaning).
 
 One `compound` query does both jobs: `filter` clauses narrow (no effect on score), `should`
 clauses rank. The same compound feeds `$search` (results) and `$searchMeta` (counts), so
@@ -28,7 +29,11 @@ from app.models.search import (
     TextHits,
     TextWhere,
 )
-from app.repositories.indexes import KB_SYNONYM_MAPPING, RESUME_SEARCH_INDEX
+from app.repositories.indexes import (
+    KB_SYNONYM_MAPPING,
+    RESUME_SEARCH_INDEX,
+    RESUME_VECTOR_INDEX,
+)
 from app.repositories.mongo import RESUMES, Document
 from app.repositories.resume_repository import TAG_FIELDS
 
@@ -144,6 +149,12 @@ def years_clauses(plan: SearchPlan) -> list[Document]:
     return [{"range": {"path": "years_experience", **years}}] if years else []
 
 
+def place_clauses(plan: SearchPlan) -> list[Document]:
+    # A phrase (vs exact value): "austin" read from a query matches "Austin, TX".
+    phrases = [{"phrase": {"query": p, "path": "location"}} for p in plan.places]
+    return [_any_of(phrases)] if phrases else []
+
+
 def filter_clauses(plan: SearchPlan) -> list[Document]:
     exact = {
         "skill_categories": plan.categories,
@@ -157,6 +168,7 @@ def filter_clauses(plan: SearchPlan) -> list[Document]:
         *({"equals": {"path": "languages.language", "value": v}} for v in plan.languages),
         *cert_clauses(plan),
         *years_clauses(plan),
+        *place_clauses(plan),
     ]
 
 
@@ -185,6 +197,11 @@ def operator_of(test: ScoreTest) -> Document:
         return {"compound": {"must": every_word}}
     if test.kind is TestKind.EXACT_TITLE:
         return _in(TEXT_WHERE_PATHS[test.where][0], [test.value])
+    if test.kind is TestKind.YEARS:
+        bounds = {"gte": test.low, **({"lte": test.high} if test.high is not None else {})}
+        return {"range": {"path": "years_experience", **bounds}}
+    if test.kind is TestKind.AMONG:
+        return _among(list(test.values))
     return {"exists": {"path": "name"}}  # ALWAYS: every resume has a name
 
 
@@ -223,6 +240,8 @@ def compound(plan: SearchPlan) -> Document:
         # Every result is scored by the clauses it meets; none is required.
         body["should"] = [score_operator(c) for c in plan.scoring]
         body["minimumShouldMatch"] = 0
+    if plan.exclude_ids:
+        body["mustNot"] = [_among(plan.exclude_ids)]
     # Nothing asked: browse everything (every resume has a name).
     return {"compound": body or {"filter": [{"exists": {"path": "name"}}]}}
 
@@ -251,6 +270,64 @@ def text_hits_stage(ids: list[str], tests: list[ScoreTest]) -> Document:
 def decode_hits(score: float, tests: list[ScoreTest]) -> set[str]:
     bits = round(score)
     return {t.key for i, t in enumerate(tests) if bits >> i & 1}
+
+
+def _vector_skill(required: SkillFilter) -> Document:
+    """Has the required skill, the same ways as skill_clause (in the vector index's syntax)."""
+    ways: list[Document] = [{"unmapped_skills": {"$in": [required.term]}}]
+    if required.ids:
+        paths = ("skills", "skill_ancestors", "certifications.skills")
+        ways += [{path: {"$in": required.ids}} for path in paths]
+    return {"$or": ways}
+
+
+def vector_filter(plan: SearchPlan) -> Document | None:
+    """The plan's filters the vector index can apply (ids and years; see
+    indexes.VECTOR_FILTER_PATHS). The rest only narrow the keyword side, so the pool of
+    closest resumes may include some the search then filters out: never too few."""
+    years = {k: v for k, v in (("$gte", plan.min_years), ("$lte", plan.max_years)) if v is not None}
+    clauses: list[Document] = [{"years_experience": years}] if years else []
+    if plan.categories:
+        clauses.append({"skill_categories": {"$in": plan.categories}})
+    clauses += [_vector_skill(r) for r in plan.required_skills]
+    # A certificate asked by exact name can't be checked here: then no certificate filter.
+    if plan.cert_skills and not plan.cert_names:
+        clauses.append({"certifications.skills": {"$in": plan.cert_skills}})
+    if len(clauses) > 1:
+        return {"$and": clauses}
+    return clauses[0] if clauses else None
+
+
+def vector_stage(vector: list[float], plan: SearchPlan, limit: int) -> Document:
+    # exact (vs approximate HNSW): every resume is compared, so the pool is the true
+    # nearest and the same on every page. ~30 ms at 11k resumes; past ~100k switch to
+    # numCandidates (approximate), measured at recall 1.0 for this pool size.
+    stage: Document = {
+        "index": RESUME_VECTOR_INDEX,
+        "path": "embedding",
+        "queryVector": vector,
+        "exact": True,
+        "limit": limit,
+    }
+    if (where := vector_filter(plan)) is not None:
+        stage["filter"] = where
+    return {"$vectorSearch": stage}
+
+
+VECTOR_SCORE = {"$project": {"_id": 1, "score": {"$meta": "vectorSearchScore"}}}
+
+
+def place_stage(candidates: list[str]) -> Document:
+    """Which candidate is a real place: the earlier (preferred) a candidate, the bigger
+    its power-of-two score, so the best-scoring resume's top bit names the preferred
+    candidate any resume's location contains, in one query."""
+    top = len(candidates) - 1
+    should = [
+        _constant({"phrase": {"query": c, "path": "location"}}, float(2 ** (top - i)))
+        for i, c in enumerate(candidates)
+    ]
+    body = {"should": should, "minimumShouldMatch": 1}
+    return {"$search": {"index": RESUME_SEARCH_INDEX, "compound": body}}
 
 
 def facet_stage(plan: SearchPlan) -> Document:
@@ -326,6 +403,23 @@ class MongoSearchRepository:
                 hits.keys |= decode_hits(doc["score"], chunk)
                 hits.highlights = hits.highlights or highlights_of(doc)
         return found
+
+    async def closest(
+        self, vector: list[float], plan: SearchPlan, limit: int
+    ) -> list[tuple[str, float]]:
+        docs = await self._run([vector_stage(vector, plan, limit), VECTOR_SCORE])
+        # Atlas scores cosine as (1 + cos) / 2; the meaning scale is in plain cosine.
+        return [(str(d["_id"]), 2 * d["score"] - 1) for d in docs]
+
+    async def known_place(self, candidates: list[str]) -> str | None:
+        candidates = candidates[:MAX_BITS]
+        if not candidates:
+            return None
+        docs = await self._run([place_stage(candidates), {"$limit": 1}, HITS])
+        if not docs:
+            return None
+        score: float = docs[0]["score"]
+        return candidates[len(candidates) - round(score).bit_length()]
 
     async def _run(self, pipeline: list[Document]) -> list[Document]:
         try:

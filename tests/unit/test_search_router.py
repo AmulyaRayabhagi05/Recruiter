@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -12,7 +14,7 @@ from app.core.errors import UpstreamError
 from app.core.limits import MAX_FILTER_VALUES, MAX_QUERY_LEN
 from app.models.resume import Job, TitleLevels
 from app.models.search import Facets, SearchPlan, SearchRow
-from tests.fakes.fake_resume_repository import FakeResumeRepository
+from tests.fakes.fake_resume_repository import FakeResumeRepository, new_resume
 from tests.fakes.fake_search_repository import FakeSearchRepository, highlight, row
 from tests.fakes.fake_skill_repository import FakeKbCandidateRepository, FakeSkillRepository
 
@@ -48,7 +50,12 @@ def test_keyword_search_returns_cards_with_match_and_counts(client: TestClient) 
     res = client.post(URL, json={"q": "aws", "filters": {"categories": ["cloud"]}, "limit": 1})
     assert res.status_code == 200
     body = res.json()
-    assert body["understood"] == {"skills": ["aws"], "words": []}
+    understood = body["understood"]
+    assert (understood["skills"], understood["words"], understood["meaning"]) == (
+        ["aws"],
+        [],
+        False,
+    )
     first = body["items"][0]
     # aws used at work, strong in cloud, and the current title is a cloud job.
     match = first["match"]
@@ -96,3 +103,26 @@ def test_search_engine_down_is_a_502(client: TestClient, app: FastAPI) -> None:
     app.dependency_overrides[get_search_repository] = lambda: Down()
     res = client.post(URL, json={"q": "aws"})
     assert res.status_code == 502 and res.json()["code"] == "upstream_error"
+
+
+@pytest.mark.usefixtures("repo")
+def test_nlp_search_says_how_the_query_was_read(client: TestClient) -> None:
+    res = client.post("/api/v1/search/nlp", json={"q": "senior aws engineer, 3+ years"})
+    assert res.status_code == 200
+    understood = res.json()["understood"]
+    assert (understood["min_years"], understood["seniority"]) == (3, "senior")
+    assert understood["skills"] == ["aws"] and understood["meaning"] is True
+
+
+def test_similar_resumes_route(client: TestClient, app: FastAPI) -> None:
+    resumes = FakeResumeRepository()
+    [rid] = asyncio.run(resumes.insert_many([new_resume(evidenced_skills=["aws"])]))
+    app.dependency_overrides[get_resume_repository] = lambda: resumes
+    app.dependency_overrides[get_search_repository] = lambda: FakeSearchRepository([row(9)])
+    res = client.post(f"/api/v1/resumes/{rid}/similar")  # no body: 5 by default
+    assert res.status_code == 200 and [h["name"] for h in res.json()["items"]] == ["Person 9"]
+    filtered = client.post(f"/api/v1/resumes/{rid}/similar", json={"filters": {"min_years": 2}})
+    assert filtered.status_code == 200
+    assert client.post(f"/api/v1/resumes/{'f' * 24}/similar").status_code == 404
+    assert client.post("/api/v1/resumes/not-an-id/similar").status_code == 422
+    assert client.post(f"/api/v1/resumes/{rid}/similar", json={"limit": 0}).status_code == 422

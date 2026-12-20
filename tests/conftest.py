@@ -6,7 +6,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.api.dependencies import get_file_store
+from app.adapters.hash_embedder import HashEmbedder
+from app.api.dependencies import get_embedder, get_file_store
 from app.core.config import get_settings
 from app.main import create_app
 from tests.fakes.fake_file_store import FakeFileStore
@@ -36,6 +37,7 @@ def app(files: FakeFileStore) -> FastAPI:
     # Unit tests don't run the lifespan, so nothing sets app.state.file_store.
     app = create_app()
     app.dependency_overrides[get_file_store] = lambda: files
+    app.dependency_overrides[get_embedder] = lambda: HashEmbedder(8)
     return app
 
 

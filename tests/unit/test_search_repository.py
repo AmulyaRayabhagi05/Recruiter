@@ -4,6 +4,7 @@ tests/integration/test_search_repository.py."""
 from typing import Any
 
 import pytest
+from bson import ObjectId
 from pymongo.errors import OperationFailure, ServerSelectionTimeoutError
 
 from app.core.errors import InputValidationError, UpstreamError
@@ -16,7 +17,11 @@ from app.models.search import (
     TestKind,
     TextWhere,
 )
-from app.repositories.indexes import KB_SYNONYM_MAPPING, RESUME_SEARCH_INDEX
+from app.repositories.indexes import (
+    KB_SYNONYM_MAPPING,
+    RESUME_SEARCH_INDEX,
+    RESUME_VECTOR_INDEX,
+)
 from app.repositories.search_repository import (
     HIGHLIGHT,
     HIGHLIGHT_PATHS,
@@ -28,6 +33,7 @@ from app.repositories.search_repository import (
     facet_stage,
     filter_clauses,
     operator_of,
+    place_stage,
     score_operator,
     search_stage,
     skill_clause,
@@ -35,8 +41,19 @@ from app.repositories.search_repository import (
     to_facets,
     to_highlight,
     to_row,
+    vector_filter,
+    vector_stage,
 )
-from app.services.match_score import Asked, Concept, has, score_clauses, strength, text
+from app.services.match_score import (
+    Asked,
+    Concept,
+    among,
+    has,
+    score_clauses,
+    strength,
+    text,
+    years,
+)
 
 
 def test_skill_clause_accepts_stated_implied_certified_or_unmapped() -> None:
@@ -246,3 +263,112 @@ async def test_text_hits_needs_ids_and_tests() -> None:
     repo = _repo(ServerSelectionTimeoutError("never called"))
     assert await repo.text_hits([], [text("aws")]) == {}
     assert await repo.text_hits(["0" * 24], []) == {}
+
+
+OID = "6b2768cd4794439e4f78f47f"
+
+
+def test_years_and_among_tests_become_operators() -> None:
+    assert operator_of(years(5, None)) == {"range": {"path": "years_experience", "gte": 5}}
+    assert operator_of(years(0, 2)) == {"range": {"path": "years_experience", "gte": 0, "lte": 2}}
+    op = operator_of(among([OID]))
+    assert op == {"in": {"path": "_id", "value": [ObjectId(OID)]}}
+
+
+def test_places_filter_as_phrases_and_a_resume_can_be_excluded() -> None:
+    plan = SearchPlan(places=["austin"], exclude_ids=[OID])
+    body = compound(plan)["compound"]
+    assert {"phrase": {"query": "austin", "path": "location"}} in flattened(body["filter"])
+    assert body["mustNot"] == [{"in": {"path": "_id", "value": [ObjectId(OID)]}}]
+
+
+def flattened(clauses: list[Any]) -> list[Any]:
+    """The operators inside should/any-of wrappers, flattened."""
+    found: list[Any] = []
+    for c in clauses:
+        inner = c.get("compound", {}).get("should")
+        found += flattened(inner) if inner else [c]
+    return found
+
+
+@pytest.mark.parametrize(
+    ("plan", "expected"),
+    [
+        (SearchPlan(), None),
+        (SearchPlan(min_years=5), {"years_experience": {"$gte": 5}}),
+        (SearchPlan(categories=["cloud"]), {"skill_categories": {"$in": ["cloud"]}}),
+        (
+            SearchPlan(min_years=1, max_years=3, cert_skills=["aws"]),
+            {
+                "$and": [
+                    {"years_experience": {"$gte": 1, "$lte": 3}},
+                    {"certifications.skills": {"$in": ["aws"]}},
+                ]
+            },
+        ),
+        # A certificate filter by exact name can't run in the vector index: left out.
+        (SearchPlan(cert_skills=["aws"], cert_names=["cissp"]), None),
+        (
+            SearchPlan(required_skills=[SkillFilter(term="elm")]),
+            {"$or": [{"unmapped_skills": {"$in": ["elm"]}}]},
+        ),
+    ],
+)
+def test_vector_filter_keeps_the_filters_the_vector_index_can_apply(
+    plan: SearchPlan, expected: dict[str, Any] | None
+) -> None:
+    assert vector_filter(plan) == expected
+
+
+def test_vector_filter_for_a_known_skill_tries_every_way_to_have_it() -> None:
+    where = vector_filter(SearchPlan(required_skills=[SkillFilter(ids=["aws"], term="aws")]))
+    assert where is not None and len(where["$or"]) == 4
+
+
+def test_vector_stage_is_exact_and_filtered() -> None:
+    stage = vector_stage([0.1, 0.2], SearchPlan(categories=["cloud"]), 50)["$vectorSearch"]
+    assert stage["index"] == RESUME_VECTOR_INDEX and stage["exact"] is True
+    assert stage["limit"] == 50 and stage["filter"] == {"skill_categories": {"$in": ["cloud"]}}
+    assert "filter" not in vector_stage([0.1], SearchPlan(), 5)["$vectorSearch"]
+
+
+def test_place_stage_scores_earlier_candidates_higher() -> None:
+    should = place_stage(["new york", "new"])["$search"]["compound"]["should"]
+    assert [c["compound"]["score"]["constant"]["value"] for c in should] == [2.0, 1.0]
+
+
+class _Docs:
+    def __init__(self, docs: list[dict[str, Any]]) -> None:
+        self.docs = docs
+        self.pipelines: list[Any] = []
+
+    async def aggregate(self, pipeline: list[Any]) -> Any:
+        self.pipelines.append(pipeline)
+
+        async def gen() -> Any:
+            for d in self.docs:
+                yield d
+
+        return gen()
+
+
+async def test_closest_converts_atlas_scores_to_cosine() -> None:
+    col = _Docs([{"_id": ObjectId(OID), "score": 0.9}])
+    repo = MongoSearchRepository({"resumes": col})  # type: ignore[arg-type]
+    [(rid, cos)] = await repo.closest([0.1], SearchPlan(), 10)
+    assert rid == OID and cos == pytest.approx(0.8)
+
+
+@pytest.mark.parametrize(
+    ("docs", "place"),
+    [([{"_id": 1, "score": 2.0}], "new york"), ([{"_id": 1, "score": 1.0}], "new"), ([], None)],
+)
+async def test_known_place_reads_the_top_bit(docs: list[dict[str, Any]], place: str | None) -> None:
+    repo = MongoSearchRepository({"resumes": _Docs(docs)})  # type: ignore[arg-type]
+    assert await repo.known_place(["new york", "new"]) == place
+    assert await repo.known_place([]) is None
+
+
+async def test_vector_failures_are_upstream_errors() -> None:
+    with pytest.raises(UpstreamError):
+        await _repo(OperationFailure("no vector index", code=8)).closest([0.1], SearchPlan(), 5)

@@ -12,6 +12,7 @@ from app.repositories.resume_repository import (
     external_id_filter,
     id_filter,
     page_after_filter,
+    stale_filter,
 )
 from scripts.synthetic_resumes import generate
 from tests.fakes.fake_resume_repository import new_resume
@@ -88,3 +89,19 @@ async def test_queries_use_indexes(
     await assert_uses_index(col, external_id_filter("SYN-000001"))
     await assert_uses_index(col, {}, PAGE_SORT, limit=21)
     await assert_uses_index(col, page_after_filter((first.updated_at, first.id)), PAGE_SORT, 21)
+    await assert_uses_index(col, stale_filter("bge", None), [("_id", 1)], limit=32)
+    await assert_uses_index(col, stale_filter("bge", ids[0]), [("_id", 1)], limit=32)
+
+
+async def test_embeddings_are_found_stale_replaced_and_read(repo: MongoResumeRepository) -> None:
+    [old, none] = await repo.insert_many([new_resume("A"), new_resume("B")])
+    await repo.set_embeddings({old: [0.5, 0.5]}, "old-model")
+    stale = await repo.stale_embeddings("new-model", None, 10)
+    assert [r.id for r in stale] == [old, none]
+    assert [r.id for r in await repo.stale_embeddings("new-model", old, 10)] == [none]
+    await repo.set_embeddings({old: [1.0, 0.0], none: [0.0, 1.0]}, "new-model")
+    assert await repo.stale_embeddings("new-model", None, 10) == []
+    assert await repo.get_embedding(old) == [1.0, 0.0]
+    assert await repo.get_embedding("f" * 24) is None
+    got = await repo.get_by_id(old)
+    assert got is not None and "embedding" not in got.model_dump()  # never in API reads

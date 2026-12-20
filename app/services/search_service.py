@@ -1,7 +1,12 @@
-"""Keyword search: read the query through the knowledge base, search, explain each result.
+"""Search: read what was asked, search, explain each result. Three ways to ask:
 
-"aws k8s fintech" is read as the skills aws and kubernetes plus the word "fintech". What
-was asked becomes the match-% clauses (app/services/match_score.py); the search engine
+- **keyword**: "aws k8s fintech" is read as the skills aws and kubernetes plus the word
+  "fintech", exactly as typed.
+- **NLP**: the same, plus phrases ("5+ years", "in Austin", "AWS certified" filter;
+  "senior" scores) and meaning: resumes close to the query's meaning earn up to 15 of 100.
+- **similar**: resumes like one resume (its used skills, years, current title, meaning).
+
+What was asked becomes the match-% clauses (app/services/match_score.py); the search engine
 scores every result by them, so relevance order is match % order on every page. The
 results shown are explained by the same clauses, and highlights show where words matched.
 """
@@ -9,10 +14,14 @@ results shown are explained by the same clauses, and highlights show where words
 import asyncio
 import logging
 import time
+from dataclasses import dataclass, replace
 
-from app.core.errors import InputValidationError
-from app.core.limits import MAX_HIGHLIGHTS
+from app.core.errors import InputValidationError, NotFoundError
+from app.core.limits import MAX_HIGHLIGHTS, MAX_SIMILAR_SKILLS, SEMANTIC_POOL
+from app.interfaces.embedder import Embedder
+from app.interfaces.resume_repository import ResumeRepository
 from app.interfaces.search_repository import SearchRepository
+from app.models.resume import Resume
 from app.models.search import (
     Facets,
     MatchScore,
@@ -24,14 +33,34 @@ from app.models.search import (
     SearchPlan,
     SearchRequest,
     SearchRow,
+    SimilarRequest,
     SkillFilter,
     SortOrder,
     TextHits,
 )
 from app.models.skill import Skill, SkillKind
-from app.services.kb_graph import term_key
+from app.services.kb_graph import ngram_keys, term_key
 from app.services.kb_service import KbService
-from app.services.match_score import Asked, Concept, explain, score_clauses, text_tests
+from app.services.match_score import (
+    QUERY_SCALE,
+    RESUME_SCALE,
+    Asked,
+    Concept,
+    MeaningScale,
+    closeness_of,
+    explain,
+    score_clauses,
+    text_tests,
+)
+from app.services.query_phrases import (
+    Phrases,
+    cert_spans,
+    cert_subject,
+    place_candidates,
+    read_phrases,
+    without_cert_markers,
+    without_place,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +76,14 @@ CARD_FIELDS = set(SearchHit.model_fields) - {"match", "highlights"}
 # Engine score vs the explained total: they come from the same clauses, so a gap means a
 # bug (or float rounding at a .5 boundary). Logged, never shown.
 DRIFT_TOLERANCE = 0.51
+SIMILAR_YEARS = 2  # "similar experience": within this many years either way
+
+
+@dataclass(frozen=True)
+class Paging:
+    limit: int
+    cursor: str | None
+    min_match: int | None
 
 
 def exact(values: list[str]) -> list[str]:
@@ -101,6 +138,12 @@ def filter_concepts(plan: SearchPlan, known: dict[str, Skill]) -> list[Concept]:
     return skills + categories
 
 
+def query_concepts(skills: list[Skill]) -> list[Concept]:
+    # A category named in the query ("data", "security") is judged by fit, like a
+    # category filter, but it scores instead of filtering.
+    return [Concept(s.name, s.id, category=s.kind is SkillKind.CATEGORY) for s in skills]
+
+
 def asked_of(
     plan: SearchPlan, f: SearchFilters, concepts: list[Concept], words: list[str]
 ) -> Asked:
@@ -111,22 +154,37 @@ def asked_of(
         min_years=f.min_years,
         max_years=f.max_years,
         certifications=bool(f.certifications),
-        requirements=bool(f.companies or f.locations or f.languages),
+        requirements=bool(f.companies or f.locations or f.languages or plan.places),
     )
 
 
-def query_plan(request: SearchRequest, skills: list[Skill], known: dict[str, Skill]) -> SearchPlan:
-    return filter_plan(request.filters, known).model_copy(
+def query_plan(
+    text: str | None,
+    f: SearchFilters,
+    sort: SortOrder,
+    skills: list[Skill],
+    known: dict[str, Skill],
+) -> SearchPlan:
+    return filter_plan(f, known).model_copy(
         update={
-            "text": " ".join(meaningful(term_key(request.q or "").split())) or None,
+            "text": " ".join(meaningful(term_key(text or "").split())) or None,
             "skills": [s.id for s in skills],
-            "sort": request.sort,
+            "sort": sort,
         }
     )
 
 
-def check_min_match(request: SearchRequest, clauses: list[ScoreClause]) -> None:
-    if request.min_match is not None and (request.sort is not SortOrder.RELEVANCE or not clauses):
+def with_read_filters(f: SearchFilters, phrases: Phrases, certs: list[str]) -> SearchFilters:
+    """The request's filters plus those read from the query. Years the request set
+    explicitly win over years read from the words."""
+    update: dict[str, object] = {"certifications": [*f.certifications, *certs]}
+    if f.min_years is None and f.max_years is None:
+        update |= {"min_years": phrases.min_years, "max_years": phrases.max_years}
+    return f.model_copy(update=update)
+
+
+def check_min_match(min_match: int | None, sort: SortOrder, clauses: list[ScoreClause]) -> None:
+    if min_match is not None and (sort is not SortOrder.RELEVANCE or not clauses):
         raise InputValidationError(
             "min_match needs relevance sort and a query or filters to score against"
         )
@@ -155,10 +213,58 @@ def drifted(row: SearchRow, match: MatchScore | None) -> bool:
     return bool(match and row.score is not None and abs(row.score - match.total) > DRIFT_TOLERANCE)
 
 
+def meaning_text(phrases: Phrases, skills: list[Skill], words: list[str]) -> str:
+    """What the query means, without the phrases already turned into filters."""
+    return " ".join([*phrases.title_words, *(s.name for s in skills), *words])
+
+
+def similar_asked(source: Resume, plan: SearchPlan, known: dict[str, Skill]) -> Asked:
+    """What "like this resume" asks: its skills used at work, its current title's words,
+    and years within SIMILAR_YEARS. The user's choice (2026-12-20): by skills and
+    experience, plus meaning; not by location, school or the person."""
+    skills = [Concept(s, s) for s in source.evidenced_skills[:MAX_SIMILAR_SKILLS]]
+    y = source.years_experience
+    return Asked(
+        concepts=filter_concepts(plan, known) + skills,
+        title_words=meaningful(term_key(source.titles.now or "").split()),
+        titles=plan.titles,
+        min_years=plan.min_years,
+        max_years=plan.max_years,
+        years_band=None if y is None else (max(0.0, y - SIMILAR_YEARS), y + SIMILAR_YEARS),
+        certifications=bool(plan.cert_skills or plan.cert_names),
+        requirements=bool(plan.companies or plan.locations or plan.languages),
+    )
+
+
+def _paging(request: SearchRequest) -> Paging:
+    return Paging(request.limit, request.cursor, request.min_match)
+
+
+def _log(event: str, started: float, page: SearchPage, skills: int, words: int) -> None:
+    logger.info(
+        event,
+        extra={
+            "results": len(page.items),
+            "total": page.total,
+            "skills": skills,
+            "words": words,
+            "latency_ms": round((time.perf_counter() - started) * 1000, 1),
+        },
+    )
+
+
 class SearchService:
-    def __init__(self, repo: SearchRepository, kb: KbService) -> None:
+    def __init__(
+        self,
+        repo: SearchRepository,
+        kb: KbService,
+        embedder: Embedder,
+        resumes: ResumeRepository,
+    ) -> None:
         self._repo = repo
         self._kb = kb
+        self._embedder = embedder
+        self._resumes = resumes
 
     async def keyword(self, request: SearchRequest) -> SearchPage:
         """One page of keyword results, with facet counts on the first page.
@@ -170,53 +276,142 @@ class SearchService:
         words = meaningful(words)
         f = request.filters
         known = await self._kb.lookup([*f.skills, *f.categories, *f.certifications])
-        plan = query_plan(request, skills, known)
-        # A category named in the query ("data", "security") is judged by fit, like a
-        # category filter, but it scores instead of filtering.
-        concepts = [
-            Concept(s.name, s.id, category=s.kind is SkillKind.CATEGORY) for s in skills
-        ] + filter_concepts(plan, known)
-        asked = asked_of(plan, f, concepts, words)
-        clauses = score_clauses(asked)
-        check_min_match(request, clauses)
-        plan = plan.model_copy(update={"scoring": clauses})
+        plan = query_plan(request.q, f, request.sort, skills, known)
+        asked = asked_of(plan, f, query_concepts(skills) + filter_concepts(plan, known), words)
+        page = await self._results(plan, asked, _paging(request), request.sort)
+        _log("search.keyword", started, page, skills=len(skills), words=len(words))
+        understood = QueryUnderstanding(skills=[s.id for s in skills], words=words)
+        return page.model_copy(update={"understood": understood})
 
-        (items, next_cursor), (total, facets) = await asyncio.gather(
-            self._page(plan, asked, request),
-            self._counts(plan, first_page=request.cursor is None),
+    async def nlp(self, request: SearchRequest) -> SearchPage:
+        """Keyword search plus phrases read as filters or scoring, and meaning.
+
+        Raises like `keyword`."""
+        started = time.perf_counter()
+        phrases = read_phrases(term_key(request.q or ""))
+        text, place = await self._place(phrases.text)
+        text, cert_terms, cert_ids = await self._certs(text)
+        skills, words = await self._kb.read_query(text) if text else ([], [])
+        words = meaningful(words)
+        f = with_read_filters(request.filters, phrases, cert_terms)
+        known = await self._kb.lookup([*f.skills, *f.categories, *f.certifications])
+        plan = query_plan(text, f, request.sort, skills, known).model_copy(
+            update={"places": [place] if place else []}
         )
-        logger.info(
-            "search.keyword",
-            extra={
-                "results": len(items),
-                "total": total,
-                "skills": len(skills),
-                "words": len(words),
-                "filters": len(f.model_dump(exclude_defaults=True)),
-                "latency_ms": round((time.perf_counter() - started) * 1000, 1),
-            },
+        closeness = await self._closeness(meaning_text(phrases, skills, words), plan)
+        asked = asked_of(plan, f, query_concepts(skills) + filter_concepts(plan, known), words)
+        asked = replace(
+            asked,
+            title_words=phrases.title_words,
+            years_band=None if asked.asks_years() else phrases.band,
+            closeness=closeness,
+        )
+        page = await self._results(plan, asked, _paging(request), request.sort)
+        _log("search.nlp", started, page, skills=len(skills), words=len(words))
+        understood = QueryUnderstanding(
+            skills=[s.id for s in skills],
+            words=words,
+            min_years=f.min_years,
+            max_years=f.max_years,
+            locations=plan.places,
+            certifications=cert_ids,
+            seniority=phrases.seniority,
+            meaning=closeness is not None,
+        )
+        return page.model_copy(update={"understood": understood})
+
+    async def similar(self, resume_id: str, request: SimilarRequest) -> SearchPage:
+        """Resumes like `resume_id`, best first; never the resume itself.
+
+        Raises NotFoundError if there is no such resume, plus `keyword`'s errors."""
+        started = time.perf_counter()
+        source = await self._resumes.get_by_id(resume_id)
+        if source is None:
+            raise NotFoundError(f"No resume with id {resume_id}")
+        f = request.filters
+        known = await self._kb.lookup([*f.skills, *f.categories, *f.certifications])
+        plan = filter_plan(f, known).model_copy(update={"exclude_ids": [resume_id]})
+        asked = similar_asked(source, plan, known)
+        if (vector := await self._resumes.get_embedding(resume_id)) is not None:
+            closeness = await self._nearest(vector, plan, RESUME_SCALE, exclude=resume_id)
+            asked = replace(asked, closeness=closeness)
+        paging = Paging(request.limit, request.cursor, request.min_match)
+        # No counts: a resume page shows a handful of similar people, not a results list.
+        page = await self._results(plan, asked, paging, SortOrder.RELEVANCE, counts=False)
+        _log("search.similar", started, page, skills=len(asked.concepts), words=0)
+        understood = QueryUnderstanding(
+            skills=[c.skill for c in asked.concepts if c.skill],
+            words=asked.title_words,
+            meaning=asked.closeness is not None,
+        )
+        return page.model_copy(update={"understood": understood})
+
+    async def _place(self, text: str) -> tuple[str, str | None]:
+        """A place after "in" / "near" that some resume's location really contains
+        ("in fintech" is not a place, so it stays a word)."""
+        candidates = place_candidates(text)
+        place = await self._repo.known_place(candidates) if candidates else None
+        return (without_place(text, place), place) if place else (text, None)
+
+    async def _certs(self, text: str) -> tuple[str, list[str], list[str]]:
+        """(text without "certified", the certified skills' terms, their KB ids)."""
+        spans = cert_spans(text)
+        if not spans:
+            return text, [], []
+        grams = [g for s in spans for g in ngram_keys(f"{s.before} {s.after}")]
+        known = await self._kb.lookup(grams)
+        terms = [t for s in spans if (t := cert_subject(s, set(known)))]
+        return without_cert_markers(text), terms, [known[t].id for t in terms]
+
+    async def _closeness(self, text: str, plan: SearchPlan) -> dict[str, float] | None:
+        if not text:
+            return None
+        vector = await self._embedder.embed_query(text)
+        return await self._nearest(vector, plan, QUERY_SCALE)
+
+    async def _nearest(
+        self, vector: list[float], plan: SearchPlan, scale: MeaningScale, exclude: str = ""
+    ) -> dict[str, float]:
+        # One more than the pool when the source resume itself will be among the nearest.
+        nearest = await self._repo.closest(vector, plan, SEMANTIC_POOL + bool(exclude))
+        return closeness_of([n for n in nearest if n[0] != exclude], scale, SEMANTIC_POOL)
+
+    async def _results(
+        self,
+        plan: SearchPlan,
+        asked: Asked,
+        paging: Paging,
+        sort: SortOrder,
+        counts: bool = True,
+    ) -> SearchPage:
+        clauses = score_clauses(asked)
+        check_min_match(paging.min_match, sort, clauses)
+        plan = plan.model_copy(update={"scoring": clauses})
+        (items, next_cursor), (total, facets) = await asyncio.gather(
+            self._page(plan, asked, paging),
+            self._counts(plan, first_page=counts and paging.cursor is None),
         )
         return SearchPage(
             items=items,
             next_cursor=next_cursor,
             total=total,
             facets=facets,
-            understood=QueryUnderstanding(skills=[s.id for s in skills], words=words),
+            understood=QueryUnderstanding(),
         )
 
     async def _page(
-        self, plan: SearchPlan, asked: Asked, request: SearchRequest
+        self, plan: SearchPlan, asked: Asked, paging: Paging
     ) -> tuple[list[SearchHit], str | None]:
-        rows = await self._repo.search(plan, request.limit + 1, request.cursor)
+        rows = await self._repo.search(plan, paging.limit + 1, paging.cursor)
         # One extra row tells us whether there is a next page, without counting.
-        page, has_more = rows[: request.limit], len(rows) > request.limit
+        page, has_more = rows[: paging.limit], len(rows) > paging.limit
         hits = await self._repo.text_hits([r.id for r in page], text_tests(plan.scoring))
         page = [with_highlights(r, hits.get(r.id)) for r in page]
         matches = [explain(asked, plan.scoring, r, keys_of(hits.get(r.id))) for r in page]
         if drift := sum(drifted(r, m) for r, m in zip(page, matches, strict=True)):
             logger.warning("search.score_drift", extra={"results": drift})
         cards = [card(r, m) for r, m in zip(page, matches, strict=True)]
-        return at_least(cards, request.min_match, page[-1].token if has_more else None)
+        return at_least(cards, paging.min_match, page[-1].token if has_more else None)
 
     async def _counts(self, plan: SearchPlan, first_page: bool) -> tuple[int | None, Facets | None]:
         # Counts only on the first page: they don't change while paging, and each costs

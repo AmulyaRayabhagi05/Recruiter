@@ -14,6 +14,7 @@ class FakeResumeRepository:
     def __init__(self) -> None:
         self.items: dict[str, Resume] = {}
         self.embeddings: dict[str, list[float]] = {}
+        self.embedded_with: dict[str, str | None] = {}
         self._ids = itertools.count(1)
 
     async def get_by_id(self, resume_id: str) -> Resume | None:
@@ -29,7 +30,10 @@ class FakeResumeRepository:
         return ordered[:limit]
 
     async def insert_many(
-        self, resumes: list[NewResume], embeddings: list[list[float]] | None = None
+        self,
+        resumes: list[NewResume],
+        embeddings: list[list[float]] | None = None,
+        embedded_with: str | None = None,
     ) -> list[str]:
         ids = []
         for r in resumes:
@@ -42,6 +46,7 @@ class FakeResumeRepository:
             self.items[rid] = Resume(id=rid, created_at=ts, updated_at=ts, **r.model_dump())
             if embeddings:
                 self.embeddings[rid] = embeddings[len(ids)]
+                self.embedded_with[rid] = embedded_with
             ids.append(rid)
         return ids
 
@@ -76,6 +81,22 @@ class FakeResumeRepository:
             self.items[t.id] = type(item).model_validate(
                 item.model_dump() | t.model_dump(exclude={"id"})
             )
+
+    async def stale_embeddings(self, model: str, after: str | None, limit: int) -> list[Resume]:
+        stale = [
+            r
+            for rid, r in sorted(self.items.items())
+            if self.embedded_with.get(rid) != model and (after is None or rid > after)
+        ]
+        return stale[:limit]
+
+    async def set_embeddings(self, vectors: dict[str, list[float]], model: str) -> None:
+        for rid, vector in vectors.items():
+            self.embeddings[rid] = vector
+            self.embedded_with[rid] = model
+
+    async def get_embedding(self, resume_id: str) -> list[float] | None:
+        return self.embeddings.get(resume_id)
 
 
 def new_resume(name: str = "Ada Lovelace", **fields: object) -> NewResume:

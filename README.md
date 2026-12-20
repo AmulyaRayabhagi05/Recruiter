@@ -3,14 +3,14 @@
 Search about 11k PDF resumes three ways:
 
 - **Keyword**: exact company / title / skill matches, fuzzy text, synonyms, and category browsing with counts.
-- **NLP / intent**: understands meaning, so a search for **cloud** also finds a resume that only says **AWS**.
+- **NLP / intent**: plain language. "senior python engineer in Austin, 5+ years, AWS certified" turns the years, place and certificate into filters; "senior" and the query's meaning (bge-small embeddings) add to the score. A search for **cloud** also finds a resume that only says **AWS**.
 - **ID**: open a resume by ID, or find resumes **similar** to it.
 
 Every search can be narrowed with filters (skills, category, years of experience, company, title, location, education, certifications, languages, date). Every result shows an ATS-style **match %** with a breakdown (skills used at work, title, experience, keywords, certifications, requirements; a skill only in the skills list earns nothing). Relevance results are listed highest % first on every page (the search engine computes the %), and `min_match` keeps only strong fits and highlights where it matched, and each resume lists **similar candidates**.
 
 **Bonus:** paste a **job description** to get candidates ranked by match %, with what's missing ("missing: Kubernetes"), and pick them into a shortlist.
 
-> **Status:** Phase 3 (resume storage, ID search, indexes). Keyword and NLP search come in later phases. The code arrives phase by phase. See [docs/devlog.md](docs/devlog.md).
+> **Status:** Phase 7 (NLP search and similar resumes). Benchmarks at scale, the UI and job-description matching come next. The code arrives phase by phase. See [docs/devlog.md](docs/devlog.md).
 
 ---
 
@@ -63,7 +63,7 @@ Full design, diagrams, trade-offs and requirements: **[docs/architecture.md](doc
 | Ingest service + worker | Upload checks, PDF storage, job queue, extraction, embedding | `app/services/ingest_service.py`, `app/workers/` |
 | Knowledge base | Skills, aliases and parents (AWS → Cloud), from a curated core + O\*NET. Tags resumes at ingest, counts unknown terms, grows via LLM proposals. Generates search synonyms | `app/services/kb_*.py`, `app/kb/tech_core.toml` |
 | Resume service (ID search) | Get by id or external id, newest-first keyset paging | `app/services/resume_service.py` |
-| Search service | Keyword search (Atlas Search): KB-aware query reading, filters, facets, highlights, match %. NLP arrives in Phase 7 | `app/services/search_service.py`, `app/repositories/search_repository.py` |
+| Search service | Keyword, NLP and similar-resume search on one engine query: KB-aware query reading, phrases read as filters (`query_phrases.py`), meaning from an exact vector search, filters, facets, highlights, match % | `app/services/search_service.py`, `app/services/query_phrases.py`, `app/repositories/search_repository.py` |
 | Repositories | The only code that talks to MongoDB | `app/repositories/` |
 | Indexes | Every index, defined once, created at startup | `app/repositories/indexes.py` |
 | Adapters | Outside services behind interfaces: file store (local / R2), extractor (rules / Groq LLM), embedder (hash / fastembed) | `app/adapters/`, `app/interfaces/` |
@@ -99,6 +99,8 @@ Full design, diagrams, trade-offs and requirements: **[docs/architecture.md](doc
 | GET | `/api/v1/resumes/by-external-id/{external_id}` | One resume by your own reference |
 | GET | `/api/v1/resumes?limit=20&cursor=…` | Newest first. `limit` ≤ 100. Follow `next_cursor` for the next page |
 | POST | `/api/v1/search/keyword` | Keyword search. Body: `q`, `filters` (skills, categories, companies, titles, locations, certifications, languages, min/max years), `sort` (`relevance`·`newest`·`experience`), `limit`, `cursor`. Each result: summary card, match % with matched/missing terms, highlights. First page: `total` and facet counts |
+| POST | `/api/v1/search/nlp` | Plain-language search, same body and page as keyword. `understood` shows the years, places, certificates and seniority read from `q`; results add a `meaning` part (15 of 100) |
+| POST | `/api/v1/resumes/{id}/similar` | Resumes like this one (5 by default): skills used at work, years, current title, meaning. Optional body: `filters`, `limit`, `cursor`, `min_match`. Never the resume itself |
 | GET | `/api/v1/kb/resolve?term=k8s` | The skill a word means (with aliases, parents, ancestors), 404 if unknown |
 | GET | `/api/v1/kb/skills/{id}` | One skill. A deprecated id resolves to its replacement |
 | GET | `/api/v1/kb/candidates?status=pending` | Unknown terms waiting for review, most seen first |
@@ -108,7 +110,7 @@ Full design, diagrams, trade-offs and requirements: **[docs/architecture.md](doc
 | GET | `/api/v1/health/ready` | 200 when MongoDB answers, 502 otherwise |
 
 A search result is a snippet view: the matched lines (highlights) and the key facts. The full
-resume is `GET /api/v1/resumes/{id}`. NLP search and similar resumes arrive in Phase 7.
+resume is `GET /api/v1/resumes/{id}`.
 
 Upload and KB-review routes need the `X-API-Key` header when `API_KEY` is set (always in staging and production).
 Errors are always `application/problem+json` with a stable `code`. Full docs at `/docs` when running.
@@ -118,6 +120,9 @@ curl -F "file=@cv.pdf" -F "external_id=HR-42" http://localhost:8000/api/v1/resum
 curl http://localhost:8000/api/v1/ingest-jobs/<job id>      # until status is "done"
 curl -X POST http://localhost:8000/api/v1/search/keyword -H "Content-Type: application/json" \
   -d '{"q": "k8s python", "filters": {"categories": ["cloud"], "min_years": 3}}'
+curl -X POST http://localhost:8000/api/v1/search/nlp -H "Content-Type: application/json" \
+  -d '{"q": "senior python engineer in Austin, 5+ years"}'
+curl -X POST http://localhost:8000/api/v1/resumes/<id>/similar
 ```
 
 ## How to run
@@ -172,7 +177,12 @@ python -m scripts.seed_resumes --count 11000 --uri "mongodb://localhost:27017/?d
 python -m scripts.index_benchmark                            # with vs without each index -> docs/indexing.md
 python -m scripts.search_benchmark                           # keyword search with vs without Atlas Search
 python -m scripts.create_indexes                             # (the app also does this at startup)
+python -m scripts.embed_resumes --embedder fastembed --parallel 4   # vectors for resumes missing one (or from another model)
+python -m scripts.relevance_eval --db recruiter_eval --embedder fastembed  # precision@10 -> docs/relevance.md
 ```
+NLP search and similar resumes need every resume embedded by the model the app queries with
+(`EMBEDDER=fastembed` in production; `hash` is an offline fake with no meaning). Uploads are
+embedded at ingest; `embed_resumes` fills in the rest and can be stopped and re-run.
 Scripts refuse an Atlas cloud URI unless you pass `--allow-cloud`. The benchmark never runs against the cloud.
 
 ### Tests and the quality gate
@@ -221,6 +231,7 @@ Screenshots and short walkthrough recordings are added in the UI phase (`docs/me
 
 - [Architecture](docs/architecture.md)
 - [Indexing: indexes, lessons, with-vs-without timings](docs/indexing.md)
+- [Search relevance: precision@10 and the spot-check sheet](docs/relevance.md)
 - [Operations: logs, health, errors](docs/operations.md)
 - [Decisions](docs/decisions/)
 - [Coding guide (for contributors and Claude)](.claude/skills/portal-coding/SKILL.md)

@@ -27,7 +27,7 @@ from app.services.ingest_service import pdf_key
 from app.services.kb_service import KbService
 from app.services.pdf_text import extract_text
 from app.services.resume_parser import find_contact, redact_contact, split_sections
-from app.services.resume_text import embedding_text
+from app.services.resume_text import embedding_text, vector_tag
 
 logger = logging.getLogger(__name__)
 
@@ -109,7 +109,8 @@ class IngestWorker:
             filename=job.filename, size_bytes=job.size_bytes, sha256=job.sha256
         )
         [vector] = await self._embedder.embed([embedding_text(resume)])
-        [resume_id] = await self._resumes.insert_many([resume], [vector])
+        tag = vector_tag(self._embedder.name)
+        [resume_id] = await self._resumes.insert_many([resume], [vector], tag)
         return resume_id
 
     async def build_resume(self, text: str) -> NewResume:

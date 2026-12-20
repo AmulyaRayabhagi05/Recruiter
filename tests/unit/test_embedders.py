@@ -5,7 +5,7 @@ from collections.abc import Iterator
 
 import pytest
 
-from app.adapters.fastembed_embedder import FastEmbedEmbedder
+from app.adapters.fastembed_embedder import BGE_QUERY_PREFIX, FastEmbedEmbedder, query_prefix
 from app.adapters.hash_embedder import HashEmbedder
 
 
@@ -56,3 +56,37 @@ async def test_fastembed_dimension_mismatch_is_caught(
 ) -> None:
     with pytest.raises(ValueError, match="expected 384"):
         await FastEmbedEmbedder("some/model", 384).embed(["x"])
+
+
+async def test_hash_embedder_query_matches_passage_and_names_itself() -> None:
+    e = HashEmbedder(8)
+    assert await e.embed_query("aws") == (await e.embed(["aws"]))[0]
+    assert e.name == "hash-8"
+
+
+async def test_fastembed_query_gets_the_bge_instruction(
+    fake_fastembed: type[_FakeTextEmbedding],
+) -> None:
+    e = FastEmbedEmbedder("BAAI/bge-small-en-v1.5", 3)
+    vector = await e.embed_query("aws")
+    assert vector == [float(len(BGE_QUERY_PREFIX + "aws")), 0.0, 1.0]
+    assert e.name == "BAAI/bge-small-en-v1.5"
+    assert query_prefix("intfloat/e5-small") == ""
+
+
+async def test_fastembed_query_cache_reuses_and_evicts(
+    fake_fastembed: type[_FakeTextEmbedding], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("app.adapters.fastembed_embedder.QUERY_VECTOR_CACHE", 2)
+    e = FastEmbedEmbedder("some/model", 3)
+    calls: list[list[str]] = []
+    real = e._embed_sync
+
+    def counted(texts: list[str]) -> list[list[float]]:
+        calls.append(texts)
+        return real(texts)
+
+    monkeypatch.setattr(e, "_embed_sync", counted)
+    for q in ["a", "b", "a", "c", "b"]:  # "a" reused; "c" evicts "b" (least recent)
+        await e.embed_query(q)
+    assert calls == [["a"], ["b"], ["c"], ["b"]]

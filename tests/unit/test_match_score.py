@@ -3,10 +3,15 @@ import pytest
 from app.models.resume import TitleLevels
 from app.models.search import MatchVia, TextWhere
 from app.services.match_score import (
+    MEANING_LEVELS,
+    QUERY_SCALE,
     WEIGHTS,
     Asked,
     Concept,
+    MeaningScale,
+    closeness_of,
     explain,
+    part_points,
     score_clauses,
     text,
     text_tests,
@@ -113,3 +118,66 @@ def test_text_tests_are_listed_once() -> None:
     clauses = score_clauses(Asked(concepts=[Concept("Databricks")], words=["databricks"]))
     keys = [t.key for t in text_tests(clauses)]
     assert len(keys) == len(set(keys)) and text("databricks").key in keys
+
+
+def test_meaning_is_15_of_100_and_the_rest_share_85() -> None:
+    points = part_points(Asked(concepts=[AWS], words=["fintech"], closeness={}))
+    assert points["meaning"] == 15
+    assert points["skills"] == pytest.approx(85 * 40 / 70)  # skills 40 of skills+title+keywords
+    assert sum(points.values()) == pytest.approx(100)
+    assert part_points(Asked(closeness={})) == {"meaning": 100}  # nothing else asked
+
+
+def test_meaning_points_come_from_closeness_levels() -> None:
+    near, far = f"{1:024x}", f"{2:024x}"
+    asked = Asked(concepts=[AWS], closeness={near: 1.0, far: 0.5, "x" * 24: 0.01})
+    clauses = [c for c in score_clauses(asked) if c.part == "meaning"]
+    # 0.01 rounds to level 0: no clause; one clause per level present.
+    assert [round(c.points, 3) for c in clauses] == [round(15 * 8 / MEANING_LEVELS, 3), 15]
+    match = explain(asked, score_clauses(asked), row(1, evidenced_skills=["aws"]), set())
+    assert match is not None and (match.meaning, match.total) == (100, 100)
+    other = explain(asked, score_clauses(asked), row(2), set())
+    assert other is not None and other.meaning == 53  # level 8 of 15
+
+
+def test_no_meaning_part_unless_asked() -> None:
+    match = score(Asked(concepts=[AWS]), evidenced_skills=["aws"])
+    assert match is not None and match.meaning is None
+
+
+@pytest.mark.parametrize(("years", "part"), [(6.0, 100), (5.0, 100), (3.0, 0), (None, 0)])
+def test_a_seniority_band_scores_years_without_filtering(years: float | None, part: int) -> None:
+    asked = Asked(words=["engineer"], title_words=["senior"], years_band=(5, None))
+    match = score(asked, years_experience=years)
+    assert match is not None and match.experience == part
+
+
+def test_a_years_filter_wins_over_the_band() -> None:
+    asked = Asked(concepts=[AWS], min_years=2, years_band=(5, None))
+    match = score(asked, years_experience=3.0)
+    assert match is not None and match.experience == 100  # in the filtered range
+
+
+def test_seniority_words_are_judged_in_titles_only() -> None:
+    asked = Asked(title_words=["senior"])
+    assert asked.parts() == ["title"]
+    now = TitleLevels(now="Senior Engineer")
+    clauses = score_clauses(asked)
+    assert {c.part for c in clauses} == {"title"}
+    hits = {t.key for t in text_tests(clauses) if t.where is TextWhere.TITLE_NOW}
+    match = explain(asked, clauses, row(1, titles=now), hits)
+    assert match is not None and match.title == 100 and match.keywords is None
+
+
+def test_closeness_scale_and_the_pool_edge() -> None:
+    scale = MeaningScale(floor=0.6, full=0.8)
+    assert closeness_of([("a", 0.9), ("b", 0.7), ("c", 0.5)], scale, pool=10) == {
+        "a": 1.0,
+        "b": pytest.approx(0.5),
+        "c": 0.0,
+    }
+    # A full pool: its last resume is the floor, so closeness reaches 0 at the edge.
+    full = closeness_of([("a", 0.8), ("b", 0.7)], scale, pool=2)
+    assert full == {"a": 1.0, "b": 0.0}
+    assert closeness_of([("a", 0.99), ("b", 0.95)], scale, pool=2) == {}  # nothing to tell apart
+    assert closeness_of([], QUERY_SCALE, pool=5) == {}
