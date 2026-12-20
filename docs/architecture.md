@@ -118,33 +118,32 @@ flowchart TB
     Q[search request] --> T{search type}
 
     T -->|id| ID[_id / external_id index lookup]
-    T -->|similar| SIM[load resume vector → $vectorSearch]
-    T -->|keyword| KW[POST /search/keyword<br/>KB reads skills in the query<br/>→ Atlas Search compound<br/>filter: skills, categories, exact company/title, years…<br/>should: text + KB synonyms, fuzzy, skill boosts<br/>+ $searchMeta facets · highlights · match %]
-    T -->|nlp| N1[embed query in-process]
-    N1 --> N2[$vectorSearch HNSW<br/>with pre-filters]
-    N1 -.parallel.-> N3[keyword branch as above]
-    N2 --> RRF[Reciprocal Rank Fusion]
-    N3 --> RRF
-    RRF --> RR{rerank on?}
-    RR -->|yes| X[cross-encoder top 50]
-    RR -->|no| OUT
-    X --> OUT
+    T -->|similar| SIM[load the resume: used skills, years, title, stored vector]
+    T -->|keyword| KW[KB reads skills in the query]
+    T -->|nlp| P[read phrases: years, places, certs → filters<br/>seniority → scored band<br/>then KB reads skills]
+    P --> E[embed the rest of the query in-process<br/>bge-small, cached]
+    E --> V[$vectorSearch exact: 500 closest<br/>within id/years filters]
+    SIM --> V
+    V --> M[closeness levels → constant-score in _id clauses<br/>meaning = 15 of 100]
+    KW --> S
+    M --> S[Atlas Search compound<br/>filter: filters + matches the query<br/>should: match-% clauses, engine sums the %<br/>+ $searchMeta facets · page check: highlights, explained %]
 
-    ID --> OUT[results + match reasons]
-    SIM --> OUT
-    KW --> OUT
-    F[[filters: skills, category, years,<br/>company, title, location, education, date]] -.pre-filter.-> KW
-    F -.pre-filter.-> N2
-    F -.pre-filter.-> SIM
+    ID --> OUT[results + match % breakdown]
+    S --> OUT
+    F[[filters: skills, category, years,<br/>company, title, location, certs, languages]] -.filter.-> S
+    F -.pre-filter.-> V
 ```
 
 | Type | How | Typical latency (est.) |
 |---|---|---|
 | ID | `_id` / `external_id` B-tree lookup | 2–10 ms DB, ~20 ms end-to-end |
-| Similar | stored vector → `$vectorSearch` | 15–50 ms |
-| Keyword | Atlas Search (BM25 + synonyms + facets) | 15–60 ms |
-| NLP (hybrid) | embed + vector + keyword → RRF | 40–120 ms |
-| NLP + rerank | + cross-encoder on top 50 | +50–200 ms |
+| Similar | stored vector → exact `$vectorSearch` → match-% `$search` | measured p95 170 ms |
+| Keyword | Atlas Search, the engine sums the match % | measured p95 37–152 ms |
+| NLP | phrases + embed (cached) + exact vector pool + match-% `$search` | measured p95 161–202 ms, +~50 ms for a new query's embedding |
+
+Built differently from the first plan: no rank fusion (RRF) and no reranker. Meaning is one
+part of the match % that the engine sums, so order stays % order on every page
+([decision 007](decisions/007-nlp-search.md)).
 
 ---
 
@@ -195,17 +194,16 @@ flowchart LR
 | Embedding model in-process (vs hosted API) | ✅ saves 80–300 ms | ⚠️ slightly lower than the best API models | No network hop. Free |
 | Hybrid keyword + vector (vs vector only) | ⚠️ +20–50 ms | ✅✅ | Exact company/skill hits + intent. Vector-only misses exact names |
 | Filters as **pre**-filters in the search stage | ✅ | ✅ | No over-fetch-then-drop. Top-k stays full |
-| Rerank top 50 (toggle) | ❌ +50–200 ms | ✅ best ranking gain | Off by default, decided at the Phase 7 checkpoint |
+| Rerank top 50 (toggle) | ❌ +50–200 ms | ✅ best ranking gain | Not built (Phase 7): order must equal the match %, and a reranker's order wouldn't |
 | TTL cache | ✅ 1–5 ms on repeats | – | Same query twice → no DB work |
-| HNSW `numCandidates` (100–500) | trade-off | trade-off | Higher = better recall and slower. Tuned in Phase 8 |
+| Exact vector search (vs HNSW `numCandidates`) | ✅ 28–45 ms at 11k | ✅ true nearest | Approximate search wasn't faster at 11k. Switch past ~100k resumes |
 
 ### Latency budget (estimated)
 
 ```
 ID lookup          ▏ ~20 ms
 Keyword            ▎ ~50 ms
-Hybrid NLP         ▌ ~100 ms
-+ rerank           ▊ ~250 ms
+NLP (measured p95) ▊ ~200 ms
 LLM query rewrite  ████████ ~1,000 ms
 LLM ranks results  ████████████████████████████████████████ ~8,000 ms
 ```
@@ -225,7 +223,7 @@ LLM ranks results  ████████████████████�
 | `ix_jobs_status` | compound | `status`, `created_at` | ingest queue polling |
 | `ix_kb_alias` | multikey B-tree | `aliases` (skills) | KB lookup at ingest |
 | `resume_search` | Atlas Search (Lucene) | text, skills, categories, filter fields | keyword, facets |
-| `resume_vector` | Atlas Vector Search (HNSW, 384-d cosine) | `embedding` + filter fields | NLP, similar |
+| `resume_vector` | Atlas Vector Search (exact, 384-d cosine) | `embedding` + filter fields | NLP, similar |
 
 Rules: the index definitions live in code (`scripts/create_indexes.py`). A test fails if any repository query does a `COLLSCAN`. There is one search index and one vector index to stay inside the M0 limits. `docs/indexing.md` (Phase 3+) records with-vs-without timings.
 
@@ -236,7 +234,7 @@ Rules: the index definitions live in code (`scripts/create_indexes.py`). A test 
 | Upload size | 10 MB | Resumes are rarely > 2 MB. Protects memory |
 | Bulk upload | 50 files / request | Keeps requests short. The queue handles the rest |
 | Page size | ≤ 100 | Bounded response time |
-| `numCandidates` | ≤ 500 | Bounded vector search cost |
+| Meaning pool | 500 closest resumes | Bounded vector search cost (exact: ~30 ms at 11k) |
 | LLM calls | paced to the free-tier rate limit | Bulk ingest of 11k is spread over time |
 | Atlas M0 storage | 512 MB | 11k resumes ≈ 70–110 MB. PDFs live in R2 |
 

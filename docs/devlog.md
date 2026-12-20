@@ -63,3 +63,9 @@ One dated line per step. Newest at the bottom.
 ## Phase 7: NLP search (`feature/7-nlp-search`)
 
 - 2026-12-19: Phase 6 approved. PR #6 merged into `mock`. Branched `feature/7-nlp-search`. Starting with the NLP checkpoint questions.
+- 2026-12-20: NLP checkpoint answered: phrases → filters (numbers/places/certs filter, words like "senior" only score), seniority bands (junior 0-2, mid 2-5, senior 5+, lead 8+), bge-small embeddings, semantic = 15 of the match %, similar resumes by skills + experience (5 shown), relevance labels auto-generated with a user spot check.
+- 2026-12-20: Atlas Local 8.0 can't nest a vector operator in `compound`, and `$scoreFusion` needs 8.2. Chose an exact `$vectorSearch` pool (500 closest) whose closeness levels become constant-score `in _id` clauses in the same `$search`, so order is still match % order. Measured re-ranking in Python instead: windows of 135-5,519 resumes per page.
+- 2026-12-20: Embedder gained `embed_query` (BGE instruction, LRU of 1,024) and `name`; each vector stores `embedded_with`. `scripts.embed_resumes` backfills stale vectors (11k with bge-small in ~13 min, 4 batches at once). Vector index `resume_vector` added (exact search: 28-45 ms at 11k).
+- 2026-12-20: Calibrated meaning on 11k bge-small vectors: query vs resume 0.60 (nothing) to 0.85 (full), resume vs resume 0.75 to 0.95.
+- 2026-12-20: Phrase reading (`query_phrases.py`): years, places (checked against real locations), certificates (via the KB), seniority bands. `POST /search/nlp` and `POST /resumes/{id}/similar`. Fixed: phrases read as filters weren't reaching the search plan at first (caught on real data).
+- 2026-12-20: Relevance eval: 30 generated queries, mean precision@10 0.88 with bge-small (target 0.8). Weak spots are role-named categories ("devops engineer in denver"); a 30/30 skills/title split measured 0.93, left for the user to decide. NLP p95 161-202 ms, similar 170 ms. Gate: PASS.

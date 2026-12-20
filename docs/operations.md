@@ -74,12 +74,24 @@ there until someone accepts or rejects it.
 |---|---|---|
 | `search.indexes_ensured` | INFO | Startup created or updated the Atlas Search index (`changed`). It builds in the background, so search comes up a few seconds later |
 | `search.indexes_unavailable` | WARNING | The database has no Atlas Search (a plain MongoDB). Everything else works; keyword search answers 502 |
-| `search.keyword` | INFO | One search: counts of results, skills, words and filters, plus `latency_ms`. The query text is never logged |
+| `search.keyword` / `search.nlp` / `search.similar` | INFO | One search: counts of results, skills and words, plus `latency_ms`. The query text is never logged |
 | `search.failed` | WARNING | Atlas Search refused or failed (`code`). The request answers 502 `upstream_error` |
 | `search.score_drift` | WARNING | The match % shown differs from the engine's score for some results (`results`). Both come from the same clauses, so this means a bug, or data not re-tagged after an upgrade. Run `python -m scripts.import_kb --retag`; if it continues, report it |
 
 If searches return 502 right after a deploy, the index is probably still building. Check it in
-Atlas (Search tab) or run `python -m scripts.create_indexes`.
+Atlas (Search tab) or run `python -m scripts.create_indexes`. NLP search and similar resumes also
+need the vector index `resume_vector` (created the same way).
+
+### Vectors (meaning)
+| `msg` | Level | Meaning |
+|---|---|---|
+| `embed.progress` / `embed.done` | INFO | `scripts.embed_resumes` progress: resumes embedded so far, `latency_ms` since start, and the model |
+| `resumes.embedded` | INFO | One batch of vectors stored (`count`, `model`) |
+
+If NLP results show `meaning` near 0 for everyone, the stored vectors are probably from another
+model (or the offline `hash` fake). Run `python -m scripts.embed_resumes --embedder fastembed`
+with the model set in `EMBEDDING_MODEL`. It only redoes vectors made by a different model, and
+can be stopped and re-run.
 
 ## Tracing one request
 Every response carries an `X-Request-ID` header, and every error body includes `request_id`.
