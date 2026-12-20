@@ -6,8 +6,9 @@ from pathlib import Path
 import pytest
 
 from app.services.kb_core import tags_for
+from scripts import benchmark, check, results, tune_pool
 from scripts.db_target import is_cloud, open_db
-from scripts.relevance_eval import Label, relevant, write_between
+from scripts.relevance_eval import LABELS, Judged, Label, mean_precision, relevant, write_between
 from scripts.synthetic_resumes import generate
 
 
@@ -62,3 +63,78 @@ def test_relevance_labels_judge_the_true_profile(tmp_path: Path) -> None:
     page.write_text("intro\n<!-- a -->\nold\n<!-- b -->\nend\n", encoding="utf-8")
     write_between(page, "new", "<!-- a -->", "<!-- b -->")
     assert page.read_text(encoding="utf-8") == "intro\n<!-- a -->\nnew\n<!-- b -->\nend\n"
+
+
+# --- measured results and the gate's quality checks (Phase 8) ---
+
+
+def test_results_save_one_section_and_keep_the_others(tmp_path: Path) -> None:
+    path = tmp_path / "results.json"
+    assert results.load(path) == {}
+    results.save("latency", {"resumes": 11_000}, path)
+    results.save("relevance", {"resumes": 11_000, "precision_at_10": 0.86}, path)
+    saved = results.load(path)
+    assert set(saved) == {"latency", "relevance"} and saved["latency"]["resumes"] == 11_000
+    assert "measured_on" in saved["relevance"]
+
+
+def test_timing_p95() -> None:
+    assert results.Timing.of([1.0, 2.0, 30.0]) == (2.0, 30.0)  # few samples: the slowest
+    many = results.Timing.of([float(i) for i in range(1, 101)])
+    assert many.median_ms == 50.5 and 95 <= many.p95_ms <= 96
+
+
+FAST = {"id": 5.0, "keyword": 100.0, "nlp_new": 250.0, "similar": 150.0}
+
+
+def _measured(monkeypatch: pytest.MonkeyPatch, **sections: dict[str, object]) -> None:
+    stamped = {k: {"measured_on": "2026-12-20", **v} for k, v in sections.items()}
+    monkeypatch.setattr(check, "load", lambda: stamped)
+
+
+def test_latency_check_passes_under_every_cap(monkeypatch: pytest.MonkeyPatch) -> None:
+    _measured(monkeypatch, latency={"resumes": 11_000, "p95_ms": FAST})
+    ok, detail = check.check_latency()
+    assert ok and "nlp_new 250" in detail
+
+
+@pytest.mark.parametrize(
+    ("latency", "says"),
+    [
+        ({"resumes": 11_000, "p95_ms": {**FAST, "keyword": 151.0}}, "keyword 151.0 > 150"),
+        ({"resumes": 11_000, "p95_ms": {"id": 5.0}}, "keyword ? > 150"),  # a kind not measured
+        ({"resumes": 500, "p95_ms": FAST}, "measured on 500 resumes"),  # too small a set
+    ],
+)
+def test_latency_check_fails(
+    monkeypatch: pytest.MonkeyPatch, latency: dict[str, object], says: str
+) -> None:
+    _measured(monkeypatch, latency=latency)
+    ok, detail = check.check_latency()
+    assert not ok and says in detail
+
+
+def test_relevance_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    _measured(monkeypatch, relevance={"resumes": 11_000, "precision_at_10": 0.86})
+    assert check.check_relevance()[0]
+    _measured(monkeypatch, relevance={"resumes": 11_000, "precision_at_10": 0.79})
+    low = "precision@10 0.79 < 0.8 (on 11,000 resumes, 2026-12-20)"
+    assert check.check_relevance() == (False, low)
+    _measured(monkeypatch)
+    assert check.check_relevance() == (False, "not measured: run python -m scripts.relevance_eval")
+
+
+def test_benchmark_cases_use_distinct_queries_and_ids() -> None:
+    ids = ["a" * 24, "b" * 24]
+    cases = benchmark.cases(ids)
+    assert len(cases["id"]) == len(cases["similar"]) == 2
+    assert len(cases["nlp_new"]) == len(cases["keyword"]) == 5 * len(LABELS)
+    table = benchmark.render({"id": results.Timing(4.0, 9.6)}, 11_000, "bge")
+    assert "| ID lookup (`GET /resumes/{id}`) | 4 ms | 10 ms |" in table and "11,000" in table
+
+
+def test_tune_pool_table_has_a_row_per_pool() -> None:
+    judged = [Judged(LABELS[0], [], [True] * 9 + [False], 10, ms) for ms in (50.0, 70.0)]
+    table = tune_pool.render({300: judged})
+    assert "| 300 | 0.900 | 60 ms | 70 ms |" in table
+    assert mean_precision(judged) == 0.9

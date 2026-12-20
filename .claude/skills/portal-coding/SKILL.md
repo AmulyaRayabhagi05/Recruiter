@@ -29,7 +29,7 @@ These can't be seen in a single file, so they are written down here. Details and
 | Config | Add a field to `Settings` in `app/core/config.py` and read it via `get_settings()`. Env vars only. Add the key to `.env.example`. Secrets use `SecretStr` |
 | Layout | `app/api/v1/` thin routers · `app/services/` logic · `app/repositories/` the only Mongo code · `app/interfaces/` Protocols for anything swappable (LLM, embedder, storage, cache) · `app/adapters/` their implementations, chosen only in `app/adapters/factory.py` · `app/models/` Pydantic · `app/core/` cross-cutting · `app/workers/` · `tests/unit`, `tests/integration`, `tests/compat` · `docs/` · `scripts/` (run as `python -m scripts.<name>`) |
 | Naming | `<thing>_router.py`, `<thing>_service.py`, `<thing>_repository.py`, `interfaces/<thing>.py`, `test_<module>.py` |
-| Limits | Every list/search has a cap (page ≤ 100, vector pool ≤ 500, upload ≤ 10 MB, bulk ≤ 50). Caps live in `app/core/limits.py`. Every Mongo query uses an index: build queries with module-level builders in the repository and add them to the `assert_uses_index` test. Index definitions live only in `app/repositories/indexes.py` |
+| Limits | Every list/search has a cap (page ≤ 100, meaning pool 300, well under Atlas Search's 1,024 clauses per query, upload ≤ 10 MB, bulk ≤ 50). Caps live in `app/core/limits.py`. Every Mongo query uses an index: build queries with module-level builders in the repository and add them to the `assert_uses_index` test. Index definitions live only in `app/repositories/indexes.py` |
 | Compatibility | `/api/v1` is additive only: no removing or renaming fields, no making optional fields required. Stored documents carry `schema_version` and old ones are upgraded on read. KB skill ids are deprecated, never deleted or renamed; skills and categories are edited in `app/kb/tech_core.toml`, then re-imported. After an additive API change run `python -m scripts.export_openapi` and commit the snapshot |
 
 ## 3. Comments
@@ -52,7 +52,10 @@ These can't be seen in a single file, so they are written down here. Details and
 `python -m scripts.check` must print `GATE: PASS`. It runs:
 ruff lint and format · mypy --strict (app + scripts) · pytest incl. integration (needs local Atlas) with coverage ≥ 85% (≥ 90% for `app/services/`) ·
 radon complexity ≤ 10 per function · maintainability grade A · no duplicate blocks ≥ 6 lines ·
-the compat tests. CI runs the same script on every PR.
+the compat tests · the measured search latency (p95) and precision@10 from `docs/eval/results.json`.
+CI runs the same script on every PR. **After changing search** (queries, scoring, the embedder, limits),
+rerun `scripts.relevance_eval` and `scripts.benchmark` on the 11k set with real vectors and commit the
+results: the gate reads the last measurement, it doesn't measure.
 
 ## 6. Commits and publishing
 - **One logical change per commit, with a specific message** in the form `type(scope): what changed`,

@@ -14,6 +14,9 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
+
+from scripts.results import load
 
 ROOT = Path(__file__).parents[1]
 PY = sys.executable
@@ -22,6 +25,12 @@ COVERAGE_MIN_TOTAL = 85
 COVERAGE_MIN_SERVICES = 90
 SERVICES_DIR = "app/services/"
 DUPLICATE_MIN_LINES = 6
+# Search quality (Phase 8). Measured on the full set by scripts.benchmark and
+# scripts.relevance_eval and committed in docs/eval/results.json; see scripts/results.py
+# for why the gate reads the last measurement instead of measuring.
+LATENCY_P95_MS = {"id": 50, "keyword": 150, "nlp_new": 300, "similar": 300}
+PRECISION_MIN = 0.8
+MEASURED_MIN_RESUMES = 10_000
 
 
 @dataclass
@@ -103,6 +112,38 @@ def check_duplication() -> tuple[bool, str]:
     return p.returncode == 0, "no duplicate blocks" if p.returncode == 0 else _tail(p.stdout)
 
 
+def _measured(section: str) -> tuple[dict[str, Any] | None, str]:
+    found = load().get(section)
+    if not found:
+        return None, f"not measured: run python -m scripts.{SCRIPTS[section]}"
+    if found["resumes"] < MEASURED_MIN_RESUMES:
+        return None, f"measured on {found['resumes']:,} resumes (< {MEASURED_MIN_RESUMES:,})"
+    return found, f"on {found['resumes']:,} resumes, {found['measured_on']}"
+
+
+SCRIPTS = {"latency": "benchmark", "relevance": "relevance_eval"}
+
+
+def check_latency() -> tuple[bool, str]:
+    found, where = _measured("latency")
+    if found is None:
+        return False, where
+    p95 = found["p95_ms"]
+    slow = [f"{k} {p95.get(k, '?')} > {cap}" for k, cap in LATENCY_P95_MS.items()
+            if p95.get(k, float("inf")) > cap]  # fmt: skip
+    shown = ", ".join(f"{k} {p95[k]:.0f}" for k in LATENCY_P95_MS if k in p95)
+    return not slow, f"p95 ms: {', '.join(slow) if slow else shown} ({where})"
+
+
+def check_relevance() -> tuple[bool, str]:
+    found, where = _measured("relevance")
+    if found is None:
+        return False, where
+    precision = found["precision_at_10"]
+    ok = precision >= PRECISION_MIN
+    return ok, f"precision@10 {precision:.2f} {'>=' if ok else '<'} {PRECISION_MIN} ({where})"
+
+
 CHECKS: list[tuple[str, Callable[[], tuple[bool, str]], bool]] = [
     # (name, function, slow)
     ("lint (ruff)", check_ruff_lint, False),
@@ -112,6 +153,8 @@ CHECKS: list[tuple[str, Callable[[], tuple[bool, str]], bool]] = [
     ("complexity (radon cc)", check_complexity, False),
     ("maintainability (radon mi)", check_maintainability, False),
     (f"duplication (>= {DUPLICATE_MIN_LINES} lines)", check_duplication, True),
+    ("latency (p95, measured)", check_latency, False),
+    ("relevance (measured)", check_relevance, False),
 ]
 
 
