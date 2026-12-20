@@ -186,6 +186,14 @@ def test_facet_stage_counts_the_same_query() -> None:
     assert meta["count"] == {"type": "total"}
 
 
+def test_counting_leaves_out_score_clauses_only_when_a_filter_decides_the_matches() -> None:
+    filtered = SearchPlan(text="aws", scoring=SCORED)
+    counted = facet_stage(filtered)["$searchMeta"]["facet"]["operator"]["compound"]
+    assert "should" not in counted and counted["filter"] == compound(filtered)["compound"]["filter"]
+    only_scored = SearchPlan(scoring=SCORED)  # no filter: the clauses decide what matches
+    assert facet_stage(only_scored)["$searchMeta"]["facet"]["operator"] == compound(only_scored)
+
+
 def test_to_highlight_names_the_section() -> None:
     raw = {
         "path": "sections.experience",
