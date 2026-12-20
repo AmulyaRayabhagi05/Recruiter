@@ -4,7 +4,14 @@ import pytest
 from pymongo.asynchronous.database import AsyncDatabase
 
 from app.core.errors import InputValidationError
-from app.models.resume import Certification, Job, NewResume, ResumeSections, SpokenLanguage
+from app.models.resume import (
+    Certification,
+    Job,
+    NewResume,
+    ResumeSections,
+    SpokenLanguage,
+    TitleLevels,
+)
 from app.models.search import SearchFilters, SearchRequest, SortOrder
 from app.repositories.indexes import (
     RESUME_SEARCH_INDEX,
@@ -39,6 +46,7 @@ PEOPLE = [
         evidenced_ancestors=["devops", "cloud"],
         category_strength={"cloud": 2, "devops": 1},
         jobs=[Job(company="Acme Corp", title="Platform Engineer")],
+        titles=TitleLevels(now="Platform Engineer", now_categories=["devops"]),
         languages=[SpokenLanguage(language="English"), SpokenLanguage(language="Spanish")],
         sections=ResumeSections(experience="Ran Kubernetes clusters on AWS for a fintech."),
     ),
@@ -53,6 +61,7 @@ PEOPLE = [
         evidenced_ancestors=["aws", "cloud"],
         category_strength={"cloud": 1},
         jobs=[Job(company="Beta LLC", title="Backend Developer")],
+        titles=TitleLevels(now="Backend Developer"),
         languages=[SpokenLanguage(language="English")],
         sections=ResumeSections(experience="Built serverless functions with Lambda."),
     ),
@@ -63,7 +72,11 @@ PEOPLE = [
         skill_categories=["programming"],
         unmapped_skills=["quarkus"],
         certifications=[Certification(name="AWS Certified Developer", skills=["aws"])],
-        jobs=[Job(company="Acme Corp", title="Java Developer")],
+        jobs=[
+            Job(company="Acme Corp", title="Java Developer"),
+            Job(company="Uni", title="Scripting Intern"),
+        ],
+        titles=TitleLevels(now="Java Developer", before="Scripting Intern"),
         sections=ResumeSections(skills="Java, Quarkus", other="Pythn scripts"),
     ),
 ]
@@ -157,3 +170,35 @@ async def test_search_index_is_updated_only_when_it_changes(db: AsyncDatabase[Do
     assert await ensure_search_indexes(db) == []  # Atlas' echoed defaults don't count
     stored = [ix async for ix in await db.resumes.list_search_indexes()]
     assert stored[0]["latestDefinition"]["mappings"]["dynamic"] is False
+
+
+@pytest.mark.parametrize(
+    "request_",
+    [
+        SearchRequest(q="aws"),
+        SearchRequest(q="kubernetes fintech"),
+        SearchRequest(q="java developer"),
+        SearchRequest(q="intern"),  # Cy's previous title: 70% title credit
+        SearchRequest(filters=SearchFilters(categories=["cloud"], min_years=2)),
+        SearchRequest(q="lambda", filters=SearchFilters(skills=["aws"])),
+    ],
+)
+async def test_engine_score_is_the_explained_match(
+    service: SearchService, request_: SearchRequest, caplog: pytest.LogCaptureFixture
+) -> None:
+    page = await service.keyword(request_)
+    totals = [h.match.total for h in page.items if h.match]
+    assert totals and totals == sorted(totals, reverse=True)
+    assert "search.score_drift" not in caplog.messages
+
+
+async def test_title_recency_and_min_match(service: SearchService) -> None:
+    page = await service.keyword(SearchRequest(q="developer"))
+    by_name = {h.name: h.match.title for h in page.items if h.match}
+    assert by_name["Ben Implied"] == 100 and by_name["Cy Certified"] == 100
+    older = await service.keyword(SearchRequest(q="developer intern"))
+    cy = next(h for h in older.items if h.name == "Cy Certified")
+    assert cy.match and cy.match.title == 85  # developer now (1.0), intern before (0.7)
+
+    strong = await service.keyword(SearchRequest(q="aws", min_match=60))
+    assert [h.name for h in strong.items] == ["Ada Direct", "Ben Implied"]
