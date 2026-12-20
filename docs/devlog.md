@@ -76,3 +76,9 @@ One dated line per step. Newest at the bottom.
 - 2026-12-20: `scripts.benchmark` (p50/p95 per search type, through the API, 150 new queries each) and `scripts.tune_pool`; results go to `docs/eval/results.json`, which two new gate checks read (latency caps, precision@10 >= 0.8, measured on >= 10k resumes).
 - 2026-12-20: First fair run missed keyword (p95 279 ms) and NLP (620 ms). Fixes: embedding model on 4 threads (query 64 -> 15 ms; all cores slowed the database too), facet counts without match-% clauses when filtered (half the time, same counts on 60 plans), meaning pool 500 -> 300 (precision flat 100-750; Atlas allows 1,024 clauses per query, so ~900+ fails), model loaded at startup.
 - 2026-12-20: Result on 11k: p95 ID 15 ms, keyword 126 ms, NLP (new query) 272 ms, similar 155 ms; precision@10 0.867. Report: docs/report.md, decision 008.
+
+## Phase 9: Recruiter UI (`feature/9-ui`)
+- 2026-12-20: Phase 8 merged into mock (locally; GitHub CLI credentials had expired). Branch `feature/9-ui` created from mock.
+- 2026-12-20: UI checkpoint answered: React + Vite; Search and Resume view pages; results list + preview pane; blue, professional look. JD matching moves to Phase 10 with its endpoint (option B).
+- 2026-12-20: `web/` built: search (natural language / keywords / resume ID, filter pills from facets, match % and missing terms, load more) beside a resume preview; full profile at `/resumes/<id>` with match breakdown and 5 similar candidates. Search state lives in the URL.
+- 2026-12-20: The API serves the built UI (`app/api/web_router.py`, `WEB_DIR`); the Dockerfile builds it in a Node stage; CI checks the image serves both. Gate gained "web UI (tsc + vitest)": 16 tests, 100% lines. Checked by hand on the 11k set (933 results for "senior python engineer in Austin, 5+ years"). Decision 009.
