@@ -76,6 +76,7 @@ there until someone accepts or rejects it.
 | `search.indexes_unavailable` | WARNING | The database has no Atlas Search (a plain MongoDB). Everything else works; keyword search answers 502 |
 | `search.keyword` | INFO | One search: counts of results, skills, words and filters, plus `latency_ms`. The query text is never logged |
 | `search.failed` | WARNING | Atlas Search refused or failed (`code`). The request answers 502 `upstream_error` |
+| `search.score_drift` | WARNING | The match % shown differs from the engine's score for some results (`results`). Both come from the same clauses, so this means a bug, or data not re-tagged after an upgrade. Run `python -m scripts.import_kb --retag`; if it continues, report it |
 
 If searches return 502 right after a deploy, the index is probably still building. Check it in
 Atlas (Search tab) or run `python -m scripts.create_indexes`.
