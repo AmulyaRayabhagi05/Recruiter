@@ -1,8 +1,8 @@
 import pytest
 
 from app.core.errors import InputValidationError
-from app.core.limits import MAX_HIGHLIGHTS, RANK_WINDOW
-from app.models.search import SearchFilters, SearchRequest, SortOrder
+from app.core.limits import MAX_HIGHLIGHTS
+from app.models.search import MatchVia, SearchFilters, SearchRequest, SortOrder
 from app.services.kb_core import core_skills
 from app.services.kb_service import KbService
 from app.services.search_service import SearchService, exact, meaningful, query_plan
@@ -59,7 +59,8 @@ async def test_filters_resolve_through_the_kb(
         (["aws"], "amazon web services"),
         ([], "databricks"),  # not in the KB: matched on unmapped skills
     ]
-    assert plan.skills == ["aws"]  # required skills also rank
+    # Required skills are scored by the match-% clauses (best way first), not just filtered.
+    assert {c.via for c in plan.scoring if c.item == 0} >= {MatchVia.SKILL, MatchVia.PARENT}
     assert plan.categories == ["cloud", "nonsense"]
     assert plan.companies == ["acme corp"] and plan.titles == ["data engineer"]
     assert plan.locations == ["austin, tx"] and plan.languages == ["english"]
@@ -116,18 +117,17 @@ async def test_filter_skills_count_toward_the_match(
     assert page.items[1].match and page.items[1].match.matched[0].term == "AWS"
 
 
-def test_query_plan_ranks_query_categories_and_required_skills() -> None:
+def test_query_plan_keeps_query_skills_for_matching() -> None:
     skills = core_skills()
     request = SearchRequest(q="the cloud", filters=SearchFilters(skills=["python"]))
     plan = query_plan(request, [skills["cloud"]], {"python": skills["python"]})
-    assert plan.text == "cloud" and plan.rank_categories == ["cloud"]
-    assert plan.skills == ["cloud", "python"]
+    assert plan.text == "cloud" and plan.skills == ["cloud"]  # required skills are filters
 
 
-async def test_relevance_results_are_ordered_by_match_across_pages(
+async def test_relevance_is_match_order_across_pages(
     service: SearchService, repo: FakeSearchRepository
 ) -> None:
-    # The engine returns them weakest first; the recruiter sees the best % first.
+    # Weakest first as stored; the engine (faked) orders by the match-% clauses.
     repo.rows = [
         row(1, skills=["aws"]),
         row(2, cert_skills=["aws"]),
@@ -138,16 +138,60 @@ async def test_relevance_results_are_ordered_by_match_across_pages(
     first = await service.keyword(request)
     second = await service.keyword(request.model_copy(update={"cursor": first.next_cursor}))
     totals = [h.match.total for h in first.items + second.items if h.match]
-    assert totals == [100, 75, 50, 0] and first.ranked_top == RANK_WINDOW
-    assert first.next_cursor == "m2" and second.next_cursor is None
-    assert repo.calls == [(RANK_WINDOW, None)] * 2  # same window, scored the same way
+    assert totals == [100, 75, 50, 0] and second.next_cursor is None
+    assert repo.plans[0].scoring  # the engine scored by the clauses
+    assert len(repo.text_checks) == 2  # one text check per page, for the page only
 
 
-async def test_other_sorts_and_bad_rank_cursors(
+async def test_text_checks_explain_words_and_unknown_skills(
     service: SearchService, repo: FakeSearchRepository
 ) -> None:
-    by_years = await service.keyword(SearchRequest(q="aws", sort=SortOrder.EXPERIENCE))
-    assert by_years.ranked_top is None and repo.calls == [(21, None)]
-    for cursor in ("tok1", "m", f"m{RANK_WINDOW + 1}"):
-        with pytest.raises(InputValidationError):
-            await service.keyword(SearchRequest(q="aws", cursor=cursor))
+    repo.rows = [
+        row(1, highlights=[highlight("summary", "fintech")]),
+        row(2, unmapped_skills=["databricks"], highlights=[highlight("experience", "databricks")]),
+        row(
+            3, highlights=[highlight("experience", "fintech"), highlight("projects", "databricks")]
+        ),
+    ]
+    request = SearchRequest(q="fintech", filters=SearchFilters(skills=["databricks"]), limit=5)
+    page = await service.keyword(request)
+    # Person 3: the word and the unknown skill used at work: skills 40 + keywords 10 of 70
+    # (no job titles for the title part): 71. Person 2: 40 of 70. Person 1: 10 of 70.
+    assert [(h.name, h.match.total) for h in page.items if h.match] == [
+        ("Person 3", 71),
+        ("Person 2", 57),
+        ("Person 1", 14),
+    ]
+    assert page.items[0].highlights  # from the page's text check
+
+
+async def test_min_match_stops_at_the_first_result_below_it(
+    service: SearchService, repo: FakeSearchRepository
+) -> None:
+    repo.rows = [row(i, evidenced_skills=["aws"] if i < 4 else []) for i in range(1, 7)]
+    request = SearchRequest(q="aws", limit=2, min_match=50)
+    first = await service.keyword(request)
+    assert [h.match.total for h in first.items if h.match] == [100, 100] and first.next_cursor
+    second = await service.keyword(request.model_copy(update={"cursor": first.next_cursor}))
+    assert [h.match.total for h in second.items if h.match] == [100]
+    assert second.next_cursor is None  # the rest are below 50
+
+
+@pytest.mark.parametrize(
+    "request_",
+    [
+        SearchRequest(min_match=50),  # nothing to score against
+        SearchRequest(q="aws", min_match=50, sort=SortOrder.NEWEST),
+    ],
+)
+async def test_min_match_needs_a_score(service: SearchService, request_: SearchRequest) -> None:
+    with pytest.raises(InputValidationError):
+        await service.keyword(request_)
+
+
+async def test_score_drift_is_logged(
+    service: SearchService, repo: FakeSearchRepository, caplog: pytest.LogCaptureFixture
+) -> None:
+    repo.rows = [row(1, evidenced_skills=["aws"], score=40.0)]  # engine says 40, clauses 100
+    await service.keyword(SearchRequest(q="aws"))
+    assert "search.score_drift" in caplog.messages

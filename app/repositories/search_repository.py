@@ -8,6 +8,7 @@ the facet numbers always describe exactly the results being paged through.
 import logging
 import re
 
+from bson import ObjectId
 from pymongo.asynchronous.database import AsyncDatabase
 from pymongo.errors import OperationFailure, PyMongoError
 
@@ -17,10 +18,15 @@ from app.models.search import (
     FacetBucket,
     Facets,
     Highlight,
+    ScoreClause,
+    ScoreTest,
     SearchPlan,
     SearchRow,
     SkillFilter,
     SortOrder,
+    TestKind,
+    TextHits,
+    TextWhere,
 )
 from app.repositories.indexes import KB_SYNONYM_MAPPING, RESUME_SEARCH_INDEX
 from app.repositories.mongo import RESUMES, Document
@@ -54,25 +60,9 @@ HIGHLIGHT_PATHS = [
     "summary",
     *(p for p in TEXT_PATHS if p.startswith("sections.")),
 ]
+WORK_PATHS = ["sections.experience", "sections.projects"]  # where a skill counts as used
 
-# Ranking weights for an asked skill, ATS-style (the user's rule: a skill counts when the
-# work shows it). Used in experience/projects > implied by a skill used in work >
-# certified > only listed > implied by a listed skill. Sized against text scores (~2-5 per
-# clause), so having more of the asked-for skills in real work outranks repeating words.
-SKILL_BOOSTS = (
-    ("evidenced_skills", 10.0),
-    ("evidenced_ancestors", 6.0),
-    ("certifications.skills", 4.0),
-    ("skills", 2.0),
-    ("skill_ancestors", 1.0),
-)
-# Browsing a category ranks by how many skills used in work fall in it, damped
-# (10 * log10(1 + n): 1 -> 3.0, 3 -> 6.0, 5 -> 7.8) so ten tools don't drown everything else.
-CATEGORY_BOOST = 10.0
-TITLE_BOOST = 4.0  # a job title naming the asked category
-# Typo-tolerant text ranks below exact words. A separate clause because Atlas can't combine
-# synonyms and fuzzy in one text operator. Fewer expansions per word keep it cheap.
-FUZZY_BOOST = 0.5
+# Typo tolerance for text tests. Fewer expansions per word keep it cheap.
 FUZZY = {"maxEdits": 1, "prefixLength": 3, "maxExpansions": 10}
 
 SORTS: dict[SortOrder, Document] = {
@@ -101,6 +91,26 @@ ROW_FIELDS: Document = {
     "updated_at": 1,
     "highlights": {"$meta": "searchHighlights"},
     "token": {"$meta": "searchSequenceToken"},
+    "score": {"$meta": "searchScore"},
+}
+TEXT_WHERE_PATHS = {
+    TextWhere.ANYWHERE: HIGHLIGHT_PATHS,
+    TextWhere.WORK: WORK_PATHS,
+    TextWhere.TITLE_NOW: ["titles.now"],
+    TextWhere.TITLE_BEFORE: ["titles.before"],
+    TextWhere.TITLE_OLDER: ["titles.older"],
+}
+FIELD_PATHS = {"cert_skills": "certifications.skills"}  # row field -> index path, if different
+# Text tests answered per query for the page: each gets a power-of-two score and the sum
+# says which held. Scores are 32-bit floats, exact for integers up to 2^24.
+MAX_BITS = 24
+HIGHLIGHT = {"path": HIGHLIGHT_PATHS, "maxNumPassages": 1}
+HITS = {
+    "$project": {
+        "_id": 1,
+        "score": {"$meta": "searchScore"},
+        "highlights": {"$meta": "searchHighlights"},
+    }
 }
 
 _BAD_TOKEN = re.compile(r"searchAfter|sequence token|token", re.IGNORECASE)
@@ -150,61 +160,97 @@ def filter_clauses(plan: SearchPlan) -> list[Document]:
     ]
 
 
-def _boosted(clause: Document, boost: float) -> Document:
-    operator, body = next(iter(clause.items()))
-    return {operator: {**body, "score": {"boost": {"value": boost}}}}
+def text_clauses(query: str, paths: list[str], fuzzy_paths: list[str]) -> list[Document]:
+    """The words with KB synonyms, and separately with one typo allowed (Atlas can't
+    combine synonyms and fuzzy in one operator)."""
+    # matchCriteria "any": with synonyms on, Atlas otherwise reads several words as a
+    # phrase ("python engineer" found nothing unless the words were adjacent).
+    synonyms = {"synonyms": KB_SYNONYM_MAPPING, "matchCriteria": "any"}
+    return [
+        {"text": {"query": query, "path": paths, **synonyms}},
+        {"text": {"query": query, "path": fuzzy_paths, "fuzzy": FUZZY}},
+    ]
 
 
-def rank_clauses(plan: SearchPlan) -> list[Document]:
-    clauses: list[Document] = []
-    if plan.text:
-        text = {"query": plan.text, "path": TEXT_PATHS}
-        # matchCriteria "any": with synonyms on, Atlas otherwise reads several words as a
-        # phrase ("python engineer" found nothing unless the words were adjacent).
-        synonyms = {"synonyms": KB_SYNONYM_MAPPING, "matchCriteria": "any"}
-        clauses.append({"text": {**text, **synonyms}})
-        fuzzy = {"text": {"query": plan.text, "path": HIGHLIGHT_PATHS, "fuzzy": FUZZY}}
-        clauses.append(_boosted(fuzzy, FUZZY_BOOST))
-    for path, boost in SKILL_BOOSTS:
-        clauses += [_boosted({"equals": {"path": path, "value": s}}, boost) for s in plan.skills]
-    categories = list(dict.fromkeys([*plan.categories, *plan.rank_categories]))
-    return clauses + [clause for c in categories for clause in category_clauses(c)]
+def operator_of(test: ScoreTest) -> Document:
+    """One match-% question as an Atlas operator."""
+    if test.kind is TestKind.HAS:
+        return {"equals": {"path": FIELD_PATHS.get(test.field, test.field), "value": test.value}}
+    if test.kind is TestKind.STRENGTH:
+        bounds = {"gte": test.low, **({"lte": test.high} if test.high is not None else {})}
+        return {"range": {"path": f"category_strength.{test.value}", **bounds}}
+    if test.kind is TestKind.TEXT:
+        paths = TEXT_WHERE_PATHS[test.where]
+        every_word = [_any_of(text_clauses(w, paths, paths)) for w in test.value.split()]
+        return {"compound": {"must": every_word}}
+    if test.kind is TestKind.EXACT_TITLE:
+        return _in(TEXT_WHERE_PATHS[test.where][0], [test.value])
+    return {"exists": {"path": "name"}}  # ALWAYS: every resume has a name
 
 
-def category_clauses(category: str) -> list[Document]:
-    """A resume using five security tools at work ranks above one that used one, and a
-    job title naming the category ("Security Analyst") adds to it, as in the match %."""
-    path = f"category_strength.{category}"
-    strength = {"log1p": {"path": {"value": path, "undefined": 0}}}
-    score = {"function": {"multiply": [{"constant": CATEGORY_BOOST}, strength]}}
-    title = {"text": {"query": category.replace("-", " "), "path": ["jobs.title", "headline"]}}
-    return [{"exists": {"path": path, "score": score}}, _boosted(title, TITLE_BOOST)]
+def _constant(operator: Document, points: float) -> Document:
+    return {"compound": {"must": [operator], "score": {"constant": {"value": points}}}}
+
+
+def score_operator(clause: ScoreClause) -> Document:
+    body: Document = {"must": [operator_of(t) for t in clause.must]}
+    if clause.must_not:
+        body["mustNot"] = [operator_of(t) for t in clause.must_not]
+    return {"compound": {**body, "score": {"constant": {"value": clause.points}}}}
+
+
+def query_match(plan: SearchPlan) -> list[Document]:
+    """With query text, a result must match it: its words (synonyms, typos) or a skill it
+    names. This narrows only; the score comes from the match-% clauses."""
+    if not plan.text:
+        return []
+    clauses = text_clauses(plan.text, TEXT_PATHS, HIGHLIGHT_PATHS)
+    if plan.skills:
+        paths = ("skills", "skill_ancestors", "certifications.skills")
+        clauses += [_in(p, plan.skills) for p in paths]
+    return [_any_of(clauses)]
+
+
+def _among(ids: list[str]) -> Document:
+    return {"in": {"path": "_id", "value": [ObjectId(i) for i in ids]}}
 
 
 def compound(plan: SearchPlan) -> Document:
     body: Document = {}
-    if filters := filter_clauses(plan):
+    if filters := [*filter_clauses(plan), *query_match(plan)]:
         body["filter"] = filters
-    if ranks := rank_clauses(plan):
-        # With query text, a result must match something in it. With filters only, the
-        # ranking clauses just order the results (browsing "cloud" keeps every cloud resume).
-        body["should"], body["minimumShouldMatch"] = ranks, 1 if plan.text else 0
+    if plan.scoring:
+        # Every result is scored by the clauses it meets; none is required.
+        body["should"] = [score_operator(c) for c in plan.scoring]
+        body["minimumShouldMatch"] = 0
     # Nothing asked: browse everything (every resume has a name).
     return {"compound": body or {"filter": [{"exists": {"path": "name"}}]}}
 
 
 def search_stage(plan: SearchPlan, after: str | None) -> Document:
     stage: Document = {"index": RESUME_SEARCH_INDEX, **compound(plan)}
-    if plan.text:
-        stage["highlight"] = {"path": HIGHLIGHT_PATHS, "maxNumPassages": 1}
-    sort = plan.sort
-    if sort is SortOrder.RELEVANCE and not rank_clauses(plan):
-        sort = SortOrder.NEWEST  # nothing to rank by
-    if sort in SORTS:
-        stage["sort"] = SORTS[sort]
+    if plan.text and not plan.scoring:
+        stage["highlight"] = HIGHLIGHT
+    if plan.sort is not SortOrder.RELEVANCE or not plan.scoring:
+        stage["sort"] = SORTS.get(plan.sort, SORTS[SortOrder.NEWEST])
+    # Relevance: Atlas returns by score, which is the match %. No explicit sort (an added
+    # newest-first tiebreak cost ~12 ms); ties keep the engine's stable order for paging.
     if after:
         stage["searchAfter"] = after
     return {"$search": stage}
+
+
+def text_hits_stage(ids: list[str], tests: list[ScoreTest]) -> Document:
+    should = [_constant(operator_of(t), float(2**i)) for i, t in enumerate(tests)]
+    body = {"filter": [_among(ids)], "should": should, "minimumShouldMatch": 1}
+    # Highlights come from here, not the main search: there they would be computed against
+    # every match-% clause, which doubled its time; here only for the page, on the asked words.
+    return {"$search": {"index": RESUME_SEARCH_INDEX, "compound": body, "highlight": HIGHLIGHT}}
+
+
+def decode_hits(score: float, tests: list[ScoreTest]) -> set[str]:
+    bits = round(score)
+    return {t.key for i, t in enumerate(tests) if bits >> i & 1}
 
 
 def facet_stage(plan: SearchPlan) -> Document:
@@ -231,15 +277,16 @@ def to_highlight(raw: Document) -> Highlight:
     )
 
 
-def to_row(doc: Document) -> SearchRow:
+def highlights_of(doc: Document) -> list[Highlight]:
+    """Best-scoring passage first."""
     raw = sorted(doc.pop("highlights", []), key=lambda h: -h.get("score", 0))
+    return [to_highlight(h) for h in raw]
+
+
+def to_row(doc: Document) -> SearchRow:
+    highlights = highlights_of(doc)
     cert_skills = [s for group in doc.pop("cert_skills", []) for s in group]
-    return SearchRow(
-        id=str(doc.pop("_id")),
-        **doc,
-        cert_skills=cert_skills,
-        highlights=[to_highlight(h) for h in raw],
-    )
+    return SearchRow(id=str(doc.pop("_id")), **doc, cert_skills=cert_skills, highlights=highlights)
 
 
 def to_facets(meta: Document) -> tuple[int, Facets]:
@@ -265,6 +312,24 @@ class MongoSearchRepository:
             if after and _BAD_TOKEN.search(str(exc)):
                 raise InputValidationError("Invalid cursor") from exc
             raise _unavailable(exc) from exc
+        except PyMongoError as exc:
+            raise _unavailable(exc) from exc
+
+    async def text_hits(self, ids: list[str], tests: list[ScoreTest]) -> dict[str, TextHits]:
+        if not ids or not tests:
+            return {}
+        chunks = [tests[i : i + MAX_BITS] for i in range(0, len(tests), MAX_BITS)]
+        found: dict[str, TextHits] = {}
+        for chunk in chunks:
+            for doc in await self._run([text_hits_stage(ids, chunk), {"$limit": len(ids)}, HITS]):
+                hits = found.setdefault(str(doc["_id"]), TextHits())
+                hits.keys |= decode_hits(doc["score"], chunk)
+                hits.highlights = hits.highlights or highlights_of(doc)
+        return found
+
+    async def _run(self, pipeline: list[Document]) -> list[Document]:
+        try:
+            return [doc async for doc in await self._col.aggregate(pipeline)]
         except PyMongoError as exc:
             raise _unavailable(exc) from exc
 

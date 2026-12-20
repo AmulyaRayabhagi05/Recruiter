@@ -9,8 +9,8 @@ from app.api.dependencies import (
     get_skill_repository,
 )
 from app.core.errors import UpstreamError
-from app.core.limits import MAX_FILTER_VALUES, MAX_QUERY_LEN, RANK_WINDOW
-from app.models.resume import Job
+from app.core.limits import MAX_FILTER_VALUES, MAX_QUERY_LEN
+from app.models.resume import Job, TitleLevels
 from app.models.search import Facets, SearchPlan, SearchRow
 from tests.fakes.fake_resume_repository import FakeResumeRepository
 from tests.fakes.fake_search_repository import FakeSearchRepository, highlight, row
@@ -35,6 +35,7 @@ def repo(app: FastAPI) -> FakeSearchRepository:
         evidenced_skills=["aws"],
         category_strength={"cloud": 3},
         jobs=[Job(company="Acme", title="Cloud Engineer")],
+        titles=TitleLevels(now="Cloud Engineer", now_categories=["cloud"]),
         highlights=[highlight("experience", "AWS")],
     )
     fake = FakeSearchRepository([cloud_engineer, row(2)])
@@ -54,7 +55,7 @@ def test_keyword_search_returns_cards_with_match_and_counts(client: TestClient) 
     assert (match["total"], match["skills"], match["title"]) == (100, 100, 100)
     assert first["highlights"][0]["section"] == "experience"
     assert "contact" not in first and "token" not in first
-    assert body["next_cursor"] == "m1" and body["total"] == 2 and body["ranked_top"] == RANK_WINDOW
+    assert body["next_cursor"] == "tok1" and body["total"] == 2
     assert body["facets"]["categories"] == [{"value": "cloud", "count": 2}]
 
 
@@ -72,6 +73,10 @@ def test_keyword_search_returns_cards_with_match_and_counts(client: TestClient) 
         {"filters": {"min_years": 10, "max_years": 2}},
         {"filters": {"min_years": -1}},
         {"filters": {"colour": ["blue"]}},
+        {"q": "aws", "min_match": 0},
+        {"q": "aws", "min_match": 101},
+        {"min_match": 50},  # nothing to score against
+        {"q": "aws", "min_match": 50, "sort": "newest"},
     ],
 )
 def test_bad_requests_are_rejected(client: TestClient, body: dict[str, object]) -> None:

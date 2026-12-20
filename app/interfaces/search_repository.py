@@ -3,7 +3,7 @@ unit tests fake it."""
 
 from typing import Protocol
 
-from app.models.search import Facets, SearchPlan, SearchRow
+from app.models.search import Facets, ScoreTest, SearchPlan, SearchRow, TextHits
 
 
 class SearchRepository(Protocol):
@@ -16,4 +16,9 @@ class SearchRepository(Protocol):
 
     async def facets(self, plan: SearchPlan) -> tuple[int, Facets]:
         """(how many resumes match, facet counts over all of them)."""
+        ...
+
+    async def text_hits(self, ids: list[str], tests: list[ScoreTest]) -> dict[str, TextHits]:
+        """For each of these resumes, the text `tests` it meets (as the search ranked
+        them) and highlights of the asked words. Explains the results shown."""
         ...

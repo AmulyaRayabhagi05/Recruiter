@@ -7,24 +7,36 @@ import pytest
 from pymongo.errors import OperationFailure, ServerSelectionTimeoutError
 
 from app.core.errors import InputValidationError, UpstreamError
-from app.models.search import SearchPlan, SkillFilter, SortOrder
+from app.models.search import (
+    ScoreClause,
+    ScoreTest,
+    SearchPlan,
+    SkillFilter,
+    SortOrder,
+    TestKind,
+    TextWhere,
+)
 from app.repositories.indexes import KB_SYNONYM_MAPPING, RESUME_SEARCH_INDEX
 from app.repositories.search_repository import (
-    CATEGORY_BOOST,
+    HIGHLIGHT,
     HIGHLIGHT_PATHS,
-    SKILL_BOOSTS,
     TEXT_PATHS,
+    WORK_PATHS,
     MongoSearchRepository,
     compound,
+    decode_hits,
     facet_stage,
     filter_clauses,
-    rank_clauses,
+    operator_of,
+    score_operator,
     search_stage,
     skill_clause,
+    text_hits_stage,
     to_facets,
     to_highlight,
     to_row,
 )
+from app.services.match_score import Asked, Concept, has, score_clauses, strength, text
 
 
 def test_skill_clause_accepts_stated_implied_certified_or_unmapped() -> None:
@@ -65,66 +77,77 @@ def test_filter_clauses_cover_every_filter() -> None:
     assert filter_clauses(SearchPlan()) == []
 
 
-def test_rank_clauses_put_work_evidence_first() -> None:
-    clauses = rank_clauses(SearchPlan(text="aws fintech", skills=["aws"]))
-    text, fuzzy, *skills = clauses
-    assert text["text"]["synonyms"] == KB_SYNONYM_MAPPING
-    assert text["text"]["matchCriteria"] == "any" and text["text"]["path"] == TEXT_PATHS
-    assert "fuzzy" in fuzzy["text"] and "synonyms" not in fuzzy["text"]
-    assert fuzzy["text"]["path"] == HIGHLIGHT_PATHS
-    boosts = [(c["equals"]["path"], c["equals"]["score"]["boost"]["value"]) for c in skills]
-    assert boosts == list(SKILL_BOOSTS)
-    assert [p for p, _ in boosts] == [
-        "evidenced_skills",
-        "evidenced_ancestors",
-        "certifications.skills",
-        "skills",
-        "skill_ancestors",
-    ]
-    assert [b for _, b in boosts] == sorted((b for _, b in boosts), reverse=True)
+def test_each_kind_of_score_test_becomes_an_operator() -> None:
+    assert operator_of(has("cert_skills", "aws")) == {
+        "equals": {"path": "certifications.skills", "value": "aws"}
+    }
+    assert operator_of(strength("cloud", 2, 2)) == {
+        "range": {"path": "category_strength.cloud", "gte": 2, "lte": 2}
+    }
+    assert "lte" not in operator_of(strength("cloud", 3, None))["range"]
+    words = operator_of(text("Amazon Web", TextWhere.WORK))["compound"]["must"]
+    assert len(words) == 2  # every word, each with synonyms or one typo
+    synonyms, fuzzy = words[0]["compound"]["should"]
+    assert synonyms["text"]["synonyms"] == KB_SYNONYM_MAPPING and "fuzzy" in fuzzy["text"]
+    assert synonyms["text"]["path"] == WORK_PATHS
+    title = ScoreTest(kind=TestKind.EXACT_TITLE, value="sre", where=TextWhere.TITLE_BEFORE)
+    assert operator_of(title) == {"in": {"path": "titles.before", "value": ["sre"]}}
+    assert operator_of(ScoreTest(kind=TestKind.ALWAYS)) == {"exists": {"path": "name"}}
 
 
-def test_categories_rank_by_strength_and_title() -> None:
-    plan = SearchPlan(categories=["cloud"], rank_categories=["cloud", "operating-systems"])
-    strength, title, _, os_title = rank_clauses(plan)
-    assert strength["exists"]["path"] == "category_strength.cloud"
-    function = strength["exists"]["score"]["function"]["multiply"]
-    assert function[0] == {"constant": CATEGORY_BOOST} and "log1p" in function[1]
-    assert title["text"]["path"] == ["jobs.title", "headline"]
-    assert os_title["text"]["query"] == "operating systems"
+def test_score_operator_adds_its_points_once_unless_excluded() -> None:
+    clause = ScoreClause(
+        part="skills", item=0, points=7.5, must=[has("skills", "aws")], must_not=[has("x", "y")]
+    )
+    body = score_operator(clause)["compound"]
+    assert body["score"] == {"constant": {"value": 7.5}}
+    assert len(body["must"]) == 1 and len(body["mustNot"]) == 1
+    assert "mustNot" not in score_operator(clause.model_copy(update={"must_not": []}))["compound"]
 
 
-def test_compound_browses_everything_when_nothing_is_asked() -> None:
+def test_compound_filters_by_the_query_and_scores_by_the_clauses() -> None:
     assert compound(SearchPlan()) == {"compound": {"filter": [{"exists": {"path": "name"}}]}}
-    asked = compound(SearchPlan(text="aws", categories=["cloud"]))["compound"]
-    assert asked["minimumShouldMatch"] == 1 and len(asked["filter"]) == 1
+    clauses = score_clauses(Asked(concepts=[Concept("AWS", "aws")]))
+    body = compound(SearchPlan(text="aws", skills=["aws"], scoring=clauses))["compound"]
+    assert body["minimumShouldMatch"] == 0 and len(body["should"]) == len(clauses)
+    (query,) = body["filter"]  # matches the words or a skill named in them
+    paths = [c.get("in", {}).get("path") for c in query["compound"]["should"]]
+    assert paths[-3:] == ["skills", "skill_ancestors", "certifications.skills"]
 
 
 BY_YEARS = {"years_experience": -1, "updated_at": -1}
+SCORED = score_clauses(Asked(words=["aws"]))
 
 
 @pytest.mark.parametrize(
     ("plan", "sort"),
     [
-        (SearchPlan(text="aws"), None),  # relevance: Atlas' own score order
-        (SearchPlan(), {"updated_at": -1}),  # nothing to rank by: newest first
+        (SearchPlan(text="aws", scoring=SCORED), None),  # by score, which is the match %
+        (SearchPlan(), {"updated_at": -1}),  # nothing to score: newest first
         (SearchPlan(sort=SortOrder.EXPERIENCE), BY_YEARS),
-        (SearchPlan(text="aws", sort=SortOrder.NEWEST), {"updated_at": -1}),
-        (SearchPlan(skills=["aws"], sort=SortOrder.EXPERIENCE), BY_YEARS),
+        (SearchPlan(text="aws", scoring=SCORED, sort=SortOrder.NEWEST), {"updated_at": -1}),
     ],
 )
 def test_search_stage_sort(plan: SearchPlan, sort: dict[str, int] | None) -> None:
     stage = search_stage(plan, None)["$search"]
     assert stage["index"] == RESUME_SEARCH_INDEX
     assert stage.get("sort") == sort
-    assert ("highlight" in stage) is bool(plan.text)
 
 
-def test_highlights_only_the_section_text() -> None:
+def test_highlights_come_from_the_page_check_when_scoring() -> None:
     assert set(HIGHLIGHT_PATHS) <= set(TEXT_PATHS)
     assert "sections.experience" in HIGHLIGHT_PATHS and "jobs.company" not in HIGHLIGHT_PATHS
-    stage = search_stage(SearchPlan(text="aws"), None)["$search"]
-    assert stage["highlight"] == {"path": HIGHLIGHT_PATHS, "maxNumPassages": 1}
+    assert search_stage(SearchPlan(text="aws"), None)["$search"]["highlight"] == HIGHLIGHT
+    assert "highlight" not in search_stage(SearchPlan(text="aws", scoring=SCORED), None)["$search"]
+    stage = text_hits_stage(["0" * 24], [text("aws")])["$search"]
+    assert stage["highlight"] == HIGHLIGHT
+    assert stage["compound"]["should"][0]["compound"]["score"] == {"constant": {"value": 1.0}}
+
+
+def test_decode_hits_reads_the_power_of_two_score() -> None:
+    tests = [text("a"), text("b"), text("c")]
+    assert decode_hits(5.0, tests) == {tests[0].key, tests[2].key}
+    assert decode_hits(0.0, tests) == set()
 
 
 def test_search_stage_continues_after_a_token() -> None:
@@ -215,3 +238,11 @@ async def test_engine_failures_are_upstream_errors(exc: Exception) -> None:
         await _repo(exc).search(SearchPlan(), 10, None)
     with pytest.raises(UpstreamError):
         await _repo(exc).facets(SearchPlan())
+    with pytest.raises(UpstreamError):
+        await _repo(exc).text_hits(["0" * 24], [text("aws")])
+
+
+async def test_text_hits_needs_ids_and_tests() -> None:
+    repo = _repo(ServerSelectionTimeoutError("never called"))
+    assert await repo.text_hits([], [text("aws")]) == {}
+    assert await repo.text_hits(["0" * 24], []) == {}

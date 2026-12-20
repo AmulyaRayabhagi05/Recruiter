@@ -10,6 +10,7 @@ import logging
 import time
 
 from pymongo import ASCENDING, DESCENDING, IndexModel
+from pymongo.asynchronous.collection import AsyncCollection
 from pymongo.asynchronous.database import AsyncDatabase
 from pymongo.errors import OperationFailure
 from pymongo.operations import SearchIndexModel
@@ -108,6 +109,8 @@ RESUME_SEARCH_DEFINITION: Document = {
     "mappings": {
         "dynamic": False,
         "fields": {
+            # Lets a word check or a highlight run on just the resumes being scored or shown.
+            "_id": {"type": "objectId"},
             "name": TEXT,
             "headline": TEXT,
             "summary": TEXT,
@@ -124,6 +127,11 @@ RESUME_SEARCH_DEFINITION: Document = {
             # the ranking can read (browsing "security" ranks the strongest fits first).
             "category_strength": {"type": "document", "dynamic": True},
             "jobs": _doc(company=[TEXT, EXACT], title=[TEXT, EXACT]),
+            # Titles by recency, so the match % can credit the current job most.
+            "titles": _doc(
+                **{level: [TEXT, EXACT] for level in ("now", "before", "older")},
+                **{f"{level}_categories": ID for level in ("now", "before", "older")},
+            ),
             "certifications": _doc(name=[TEXT, EXACT], skills=ID),
             "projects": _doc(name=TEXT, description=TEXT),
             "languages": _doc(language=EXACT),
@@ -205,6 +213,23 @@ async def _ensure_search(
     return changed
 
 
+async def _synonyms_ready(col: AsyncCollection[Document]) -> bool:
+    """Synonyms sync separately from documents, and Atlas doesn't list their state with
+    the index: a query that uses them fails until they are ready."""
+    text = {"query": "probe", "path": "name", "synonyms": KB_SYNONYM_MAPPING}
+    probe: list[Document] = [
+        {"$search": {"index": RESUME_SEARCH_INDEX, "text": text}},
+        {"$limit": 1},
+    ]
+    try:
+        [_ async for _ in await col.aggregate(probe)]
+    except OperationFailure as exc:
+        if "synonym" in str(exc).lower():
+            return False
+        raise
+    return True
+
+
 async def wait_until_searchable(db: AsyncDatabase[Document], count: int, timeout_s: float) -> None:
     """Wait until the resume search index is queryable and holds `count` resumes.
 
@@ -219,7 +244,7 @@ async def wait_until_searchable(db: AsyncDatabase[Document], count: int, timeout
         indexes = [ix async for ix in await col.list_search_indexes(RESUME_SEARCH_INDEX)]
         if indexes and indexes[0].get("queryable"):
             meta = [m async for m in await col.aggregate([stage])]
-            if meta and meta[0]["count"]["total"] == count:
+            if meta and meta[0]["count"]["total"] == count and await _synonyms_ready(col):
                 return
         await asyncio.sleep(0.5)
     raise TimeoutError(f"search index did not reach {count} resumes in {timeout_s:.0f}s")

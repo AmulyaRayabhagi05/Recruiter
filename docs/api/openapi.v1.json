@@ -1575,7 +1575,7 @@
             "maximum": 100.0,
             "minimum": 0.0,
             "title": "Total",
-            "description": "Fit %, for people (ranking is separate)"
+            "description": "Fit %. Relevance results are listed by it"
           },
           "coverage": {
             "type": "integer",
@@ -2015,6 +2015,16 @@
             "title": "Category Strength",
             "description": "Evidenced skills per category: how strongly the resume fits it",
             "default": {}
+          },
+          "titles": {
+            "$ref": "#/components/schemas/TitleLevels",
+            "description": "Job titles by recency, for title fit in the match %",
+            "default": {
+              "older": [],
+              "now_categories": [],
+              "before_categories": [],
+              "older_categories": []
+            }
           },
           "jobs": {
             "items": {
@@ -2523,18 +2533,6 @@
             ],
             "description": "First page only"
           },
-          "ranked_top": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Ranked Top",
-            "description": "Set when results are ordered by match %: they are the best this-many matches, highest % first. Narrow the search to see others"
-          },
           "understood": {
             "$ref": "#/components/schemas/QueryUnderstanding"
           }
@@ -2596,6 +2594,20 @@
             ],
             "title": "Cursor",
             "description": "`next_cursor` of the previous page"
+          },
+          "min_match": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Match",
+            "description": "Only results scoring at least this match %. Needs relevance sort and a query or filters to score against"
           }
         },
         "additionalProperties": false,
@@ -2739,6 +2751,70 @@
           "language"
         ],
         "title": "SpokenLanguage"
+      },
+      "TitleLevels": {
+        "properties": {
+          "now": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Now",
+            "description": "Current or most recent job title"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before",
+            "description": "The job before that"
+          },
+          "older": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Older",
+            "default": []
+          },
+          "now_categories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Now Categories",
+            "description": "e.g. \"Security Analyst\" -> security",
+            "default": []
+          },
+          "before_categories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Before Categories",
+            "default": []
+          },
+          "older_categories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Older Categories",
+            "default": []
+          }
+        },
+        "type": "object",
+        "title": "TitleLevels",
+        "description": "Job titles by recency and the KB categories they name, kept apart so search can\ngive the current job full title credit and older ones less (an ATS reads the current\ntitle first). Computed at tagging from `jobs`."
       },
       "UploadAccepted": {
         "properties": {

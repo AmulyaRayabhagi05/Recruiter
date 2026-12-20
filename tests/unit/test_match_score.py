@@ -1,133 +1,115 @@
-from datetime import date
-
 import pytest
 
-from app.models.resume import Job
-from app.models.search import MatchVia
+from app.models.resume import TitleLevels
+from app.models.search import MatchVia, TextWhere
 from app.services.match_score import (
+    WEIGHTS,
     Asked,
     Concept,
-    by_recency,
-    category_credit,
-    concept_credit,
-    experience_fit,
-    match_score,
-    near,
-    title_fit,
-    unknown_term_via,
+    explain,
+    score_clauses,
+    text,
+    text_tests,
 )
-from tests.fakes.fake_search_repository import highlight, row
+from tests.fakes.fake_search_repository import row
 
-CURRENT = Job(company="A", title="Cyber Security Analyst", start=date(2024, 1, 1))
-OLD = Job(company="B", title="Python Developer", start=date(2018, 1, 1), end=date(2023, 12, 1))
+AWS = Concept("AWS", "aws")
+
+
+def score(asked: Asked, hits: set[str] = frozenset(), **fields: object):  # type: ignore[no-untyped-def]
+    clauses = score_clauses(asked)
+    return explain(asked, clauses, row(1, **fields), set(hits))
+
+
+def test_best_clause_for_everything_adds_up_to_100() -> None:
+    asked = Asked(concepts=[AWS], words=["fintech"], min_years=2, requirements=True)
+    clauses = score_clauses(asked)
+    best = {}
+    for c in clauses:  # the best way to meet each item, plus every constant
+        key = (c.part, c.item, c.must[0].where if c.part == "title" else None)
+        best[key] = max(best.get(key, 0), c.points)
+    title = max(v for (p, _, _), v in best.items() if p == "title")
+    total = sum(v for (p, _, _), v in best.items() if p != "title") + title
+    assert total == pytest.approx(100)
+    assert {c.part for c in clauses} == {
+        "skills",
+        "keywords",
+        "title",
+        "experience",
+        "requirements",
+    }
 
 
 @pytest.mark.parametrize(
-    ("a", "b", "close"),
+    ("fields", "hits", "via", "skills"),
     [
-        ("pythn", "python", True),  # one letter missing
-        ("python", "python", True),
-        ("java", "javb", True),  # one substitution
-        ("pyhton", "python", False),  # a swap is two edits
-        ("go", "rust", False),
-        ("ab", "ba", False),
+        ({"evidenced_skills": ["aws"], "skills": ["aws"]}, set(), MatchVia.SKILL, 100),
+        ({"evidenced_ancestors": ["aws"]}, set(), MatchVia.PARENT, 75),
+        ({"cert_skills": ["aws"]}, set(), MatchVia.CERTIFIED, 50),
+        ({}, {text("AWS").key}, MatchVia.TEXT, 50),  # the words, not the skill
+        ({"skills": ["aws"]}, {text("AWS").key}, MatchVia.LISTED, 0),  # listed: no credit
+        ({}, set(), None, 0),
     ],
 )
-def test_near_is_one_edit_either_way(a: str, b: str, close: bool) -> None:
-    assert near(a, b) is close and near(b, a) is close
-
-
-def test_a_skill_counts_only_when_the_work_shows_it() -> None:
-    r = row(
-        1,
-        skills=["python", "go"],
-        evidenced_skills=["python"],
-        evidenced_ancestors=["programming"],
-        cert_skills=["aws"],
-        skill_ancestors=["cloud"],
-        unmapped_skills=["quarkus"],
-    )
-    words, work = {"fintech"}, {"databricks"}
-
-    def via(c: Concept) -> tuple[MatchVia | None, float]:
-        return concept_credit(c, r, words, work)
-
-    assert via(Concept("Python", "python")) == (MatchVia.SKILL, 1.0)
-    assert via(Concept("Programming", "programming")) == (MatchVia.PARENT, 0.75)
-    assert via(Concept("AWS", "aws")) == (MatchVia.CERTIFIED, 0.5)
-    assert via(Concept("Go", "go")) == (MatchVia.LISTED, 0.0)  # listed, never used
-    assert via(Concept("Cloud", "cloud")) == (MatchVia.LISTED, 0.0)
-    assert via(Concept("quarkus")) == (MatchVia.LISTED, 0.0)
-    assert via(Concept("databricks")) == (MatchVia.SKILL, 1.0)  # unknown term seen in work
-    assert via(Concept("Rust", "rust")) == (None, 0.0)
-
-
-def test_category_credit_grows_with_skills_used_in_it() -> None:
-    r = row(1, category_strength={"security": 2}, skill_categories=["security", "cloud"])
-    sec, cloud = Concept("Security", "security", True), Concept("Cloud", "cloud", True)
-    assert concept_credit(sec, r, set(), set()) == (MatchVia.SKILL, pytest.approx(2 / 3))
-    assert concept_credit(cloud, r, set(), set()) == (MatchVia.LISTED, 0.0)
-    assert concept_credit(Concept("Data", "data", True), r, set(), set()) == (None, 0.0)
-
-
-def test_title_fit_prefers_the_current_job() -> None:
-    assert [j.title for j in by_recency([OLD, CURRENT])] == [CURRENT.title, OLD.title]
-    cats = {CURRENT.title: {"security"}, OLD.title: {"programming"}}
-    assert title_fit(Asked(concepts=[Concept("S", "security", True)]), [OLD, CURRENT], cats) == 1
-    assert title_fit(Asked(words=["python", "developer"]), [OLD, CURRENT], cats) == 0.7
-    assert title_fit(Asked(titles=["cyber security analyst"]), [OLD, CURRENT], cats) == 1
-    assert title_fit(Asked(words=["nurse"]), [CURRENT], cats) == 0
-    assert title_fit(Asked(words=["nurse"]), [], cats) == 0
-
-
-@pytest.mark.parametrize(
-    ("years", "low", "high", "fit"),
-    [(None, 3, None, 0), (6, 3, None, 1), (1.5, 3, None, 0.5), (12, 3, 10, 0.8), (5, None, 10, 1)],
-)
-def test_experience_fit(
-    years: float | None, low: float | None, high: float | None, fit: float
+def test_a_skill_counts_only_when_the_work_shows_it(
+    fields: dict[str, object], hits: set[str], via: MatchVia | None, skills: int
 ) -> None:
-    assert experience_fit(years, low, high) == fit
+    match = score(Asked(concepts=[AWS]), hits, **fields)
+    assert match is not None and match.skills == skills == match.total
+    assert [m.via for m in match.matched] == ([via] if via else [])
+    assert match.missing == ([] if via else ["AWS"])
 
 
-def test_match_score_weighs_only_the_asked_parts() -> None:
-    r = row(
-        1,
-        skills=["python", "go"],
-        evidenced_skills=["python"],
-        years_experience=4,
-        jobs=[CURRENT],
-        highlights=[highlight("summary", "Fintech")],
+def test_unknown_skills_count_when_work_mentions_them() -> None:
+    asked = Asked(concepts=[Concept("Databricks")])
+    work, anywhere = text("Databricks", TextWhere.WORK).key, text("Databricks").key
+    used = score(asked, {work, anywhere})
+    assert used and used.total == 100 and used.matched[0].via is MatchVia.SKILL
+    listed = score(asked, {anywhere}, unmapped_skills=["Databricks"])
+    assert listed and listed.total == 0 and listed.matched[0].via is MatchVia.LISTED
+    mentioned = score(asked, {anywhere})
+    assert mentioned and mentioned.total == 50 and mentioned.matched[0].via is MatchVia.TEXT
+
+
+@pytest.mark.parametrize(("strength", "part"), [(1, 33), (2, 67), (3, 100), (7, 100), (0, 0)])
+def test_category_credit_grows_with_skills_used_in_it(strength: int, part: int) -> None:
+    asked = Asked(concepts=[Concept("Security", "security", category=True)])
+    match = score(asked, category_strength={"security": strength} if strength else {})
+    assert match is not None and match.skills == part
+
+
+def test_the_current_title_counts_most() -> None:
+    titles = TitleLevels(now="Platform Engineer", before="SRE", older=["Java Developer"])
+    asked = Asked(words=["sre"])
+    clauses = score_clauses(asked)
+    now, before, older = (text("sre", w).key for w in list(TextWhere)[2:])
+    assert [c.points for c in clauses if c.part == "title"] == pytest.approx(
+        [100 * 20 / 30 * r for r in (1.0, 0.7, 0.5)]
     )
-    asked = Asked(
-        concepts=[Concept("Python", "python"), Concept("Go", "go")],
-        words=["fintech", "analyst"],
-        min_years=8,
-        requirements=True,
+    for hits, title in (({now}, 100), ({before}, 70), ({older}, 50), ({now, older}, 100)):
+        match = explain(asked, clauses, row(1, titles=titles), hits)
+        assert match and match.title == title
+
+
+def test_exact_titles_and_title_categories() -> None:
+    titles = TitleLevels(now="Security Analyst", now_categories=["security"], before="SRE")
+    exact = score(Asked(titles=["sre"]), titles=titles)
+    assert exact and exact.title == 70
+    category = score(
+        Asked(concepts=[Concept("Security", "security", category=True)]), titles=titles
     )
-    score = match_score(asked, r)
-    assert score is not None
-    assert (score.skills, score.keywords, score.title, score.experience) == (50, 50, 50, 50)
-    assert score.requirements == 100 and score.certifications is None
-    # (40*.5 + 10*.5 + 20*.5 + 20*.5 + 5*1) / 95
-    assert score.total == 53
-    assert [(m.term, m.via) for m in score.matched] == [
-        ("Python", MatchVia.SKILL),
-        ("Go", MatchVia.LISTED),
-        ("fintech", MatchVia.TEXT),
-    ]
-    assert score.missing == ["analyst"] and score.coverage == 75
+    assert category and category.title == 100 and category.skills == 0
 
 
-def test_filters_alone_still_score_and_nothing_asked_means_no_score() -> None:
-    certified = match_score(Asked(certifications=True), row(1))
-    assert certified is not None and certified.total == 100 and certified.coverage == 100
-    assert match_score(Asked(), row(1)) is None
+def test_filters_add_a_constant_and_nothing_asked_has_no_score() -> None:
+    match = score(Asked(min_years=3, certifications=True, requirements=True))
+    assert match and (match.total, match.experience, match.certifications) == (100, 100, 100)
+    assert match.skills is None and match.coverage == 100
+    assert score_clauses(Asked()) == [] and explain(Asked(), [], row(1), set()) is None
+    assert sum(WEIGHTS.values()) == 100
 
 
-def test_unknown_terms_need_work_evidence_and_categories_need_strength() -> None:
-    r = row(1, unmapped_skills=["quarkus"], category_strength={"cloud": 5})
-    assert unknown_term_via("databricks", r, {"databricks"}) is MatchVia.SKILL
-    assert unknown_term_via("quarkus", r, set()) is MatchVia.LISTED
-    assert unknown_term_via("rust", r, set()) is None
-    assert category_credit("cloud", r) == (MatchVia.SKILL, 1.0)  # capped at full credit
+def test_text_tests_are_listed_once() -> None:
+    clauses = score_clauses(Asked(concepts=[Concept("Databricks")], words=["databricks"]))
+    keys = [t.key for t in text_tests(clauses)]
+    assert len(keys) == len(set(keys)) and text("databricks").key in keys

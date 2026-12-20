@@ -37,7 +37,3 @@ MAX_YEARS = 60
 MAX_CURSOR_LEN = 500
 MAX_HIGHLIGHTS = 3  # snippets per result: enough to see why it matched
 FACET_SIZE = 20  # buckets per facet
-# Relevance results are ordered by match %: the engine's best this-many (3 pages of 20) are
-# scored and sorted. Each extra row costs highlighting on every page: 100 put multi-word
-# queries at p95 ~214 ms, 60 keeps them ~133 ms (target 150; docs/indexing.md).
-RANK_WINDOW = 60

@@ -5,7 +5,7 @@ Like an ATS scanning a resume against what was asked, each result is scored in p
 | Part | Weight | Full marks when |
 |---|---|---|
 | skills | 40 | every asked skill is used in work experience or projects |
-| title | 20 | the current job title fits (earlier jobs count less) |
+| title | 20 | every asked title word / title / category is in the current job title |
 | experience | 20 | years are in the asked range |
 | keywords | 10 | every other asked word appears |
 | certifications | 5 | an asked certification is held |
@@ -13,18 +13,29 @@ Like an ATS scanning a resume against what was asked, each result is scored in p
 
 Only the parts a search asks about count; their weights are scaled back to 100. The user's
 rule (2026-12-19): **a skill counts only when the work shows it**. A skill that is only
-listed earns nothing and is reported as `listed`. Ranking stays with the search engine,
-which uses the same evidence; this number explains it. Phase 10 (paste a job description)
-fills the same `Asked` from the description.
+listed earns nothing and is reported as `listed`.
+
+One definition, two readers. `score_clauses` turns what was asked into yes/no clauses worth
+points that add up to the %. The search engine sums the points of the clauses each resume
+meets, so relevance order *is* match % order on every page. `explain` answers the same
+clauses for the results shown, to give the parts and the matched / missing terms. Phase 10
+(paste a job description) fills the same `Asked` from the description.
 """
 
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import date
 from typing import NamedTuple
 
-from app.models.resume import Job
-from app.models.search import MatchedTerm, MatchScore, MatchVia, SearchRow
+from app.models.search import (
+    MatchedTerm,
+    MatchScore,
+    MatchVia,
+    ScoreClause,
+    ScoreTest,
+    SearchRow,
+    TestKind,
+    TextWhere,
+)
 from app.services.kb_graph import term_key
 
 WEIGHTS = {
@@ -40,12 +51,15 @@ CREDIT = {
     MatchVia.PARENT: 0.75,  # asked for cloud, used aws at work
     MatchVia.CERTIFIED: 0.5,  # proven by a certificate, not seen in work
     MatchVia.TEXT: 0.5,  # the words appear, but not as a known skill
-    MatchVia.LISTED: 0.0,  # only listed: no credit, like an ATS
 }
-RECENCY = (1.0, 0.7, 0.5)  # current job, the one before, anything older
+# A title item counts fully in the current job title, less in older ones.
+RECENCY = (
+    (TextWhere.TITLE_NOW, 1.0),
+    (TextWhere.TITLE_BEFORE, 0.7),
+    (TextWhere.TITLE_OLDER, 0.5),
+)
 CATEGORY_FULL = 3  # skills used at work in a category for full marks on it
-OVER_MAX_YEARS = 0.8  # more experience than asked: a small step down, not a fail
-WORK_SECTIONS = frozenset({"experience", "projects"})
+LISTED_FIELDS = ("skills", "skill_ancestors", "skill_categories")
 
 
 class Concept(NamedTuple):
@@ -72,190 +86,242 @@ class Asked:
     def categories(self) -> list[str]:
         return [c.skill for c in self.concepts if c.category and c.skill]
 
-    def asks_title(self) -> bool:
-        return bool(self.titles or self.categories or self.words)
+    def title_items(self) -> list[tuple[TestKind, str]]:
+        """Asked words, exact titles and categories, each judged against job titles."""
+        return [
+            *((TestKind.TEXT, w) for w in self.words),
+            *((TestKind.EXACT_TITLE, t) for t in self.titles),
+            *((TestKind.HAS, c) for c in self.categories),
+        ]
+
+    def asks_years(self) -> bool:
+        return self.min_years is not None or self.max_years is not None
+
+    def parts(self) -> list[str]:
+        asks = {
+            "skills": bool(self.concepts),
+            "title": bool(self.title_items()),
+            "experience": self.asks_years(),
+            "keywords": bool(self.words),
+            "certifications": self.certifications,
+            "requirements": self.requirements,
+        }
+        return [part for part, yes in asks.items() if yes]
 
     def asks_anything(self) -> bool:
-        years = self.min_years is not None or self.max_years is not None
-        return (
-            bool(self.concepts or self.asks_title() or years)
-            or self.certifications
-            or (self.requirements)
-        )
+        return bool(self.parts())
+
+    def items(self) -> list[tuple[str, str | None]]:
+        """(display term, KB id) of the items clauses credit: concepts, then words."""
+        return [(c.term, c.skill) for c in self.concepts] + [(w, None) for w in self.words]
 
 
-def near(a: str, b: str) -> bool:
-    """At most one edit apart, like the search's typo tolerance (pythn ~ python)."""
-    if abs(len(a) - len(b)) > 1:
-        return False
-    if len(a) > len(b):
-        a, b = b, a
-    i = next((i for i, (x, y) in enumerate(zip(a, b, strict=False)) if x != y), len(a))
-    # Same length: one substitution. Otherwise: one letter inserted into the shorter word.
-    rest = a[i + 1 :] if len(a) == len(b) else a[i:]
-    return rest == b[i + 1 :]
+def has(field_name: str, value: str) -> ScoreTest:
+    return ScoreTest(kind=TestKind.HAS, field=field_name, value=value)
 
 
-def found(word: str, words: set[str]) -> bool:
-    return word in words or any(near(word, w) for w in words)
+def text(value: str, where: TextWhere = TextWhere.ANYWHERE) -> ScoreTest:
+    """Every word of `value` in the `where` text (the engine matches words, any case)."""
+    return ScoreTest(kind=TestKind.TEXT, value=term_key(value), where=where)
 
 
-def all_found(term: str, words: set[str]) -> bool:
-    return all(found(w, words) for w in term_key(term).split())
+def strength(category: str, low: int, high: int | None) -> ScoreTest:
+    return ScoreTest(kind=TestKind.STRENGTH, value=category, low=low, high=high)
 
 
-def hit_words(row: SearchRow, sections: frozenset[str] | None = None) -> set[str]:
-    return {
-        w
-        for h in row.highlights
-        if sections is None or h.section in sections
-        for hit in h.hits
-        for w in term_key(hit).split()
-    }
+ALWAYS = ScoreTest(kind=TestKind.ALWAYS)
 
 
-def known_skill_via(skill: str, row: SearchRow) -> MatchVia | None:
-    if skill in row.evidenced_skills:
-        return MatchVia.SKILL
-    if skill in row.evidenced_ancestors:
-        return MatchVia.PARENT
-    if skill in row.cert_skills:
-        return MatchVia.CERTIFIED
-    if skill in (*row.skills, *row.skill_ancestors, *row.skill_categories):
-        return MatchVia.LISTED
-    return None
+def skill_ways(c: Concept) -> list[tuple[MatchVia, float, ScoreTest]]:
+    """How an asked skill can be met, best first: (via, credit, test)."""
+    if c.category and c.skill:  # min(1, skills used at work in it / 3); ranges don't overlap
+        return [
+            (MatchVia.SKILL, 1.0, strength(c.skill, CATEGORY_FULL, None)),
+            *(
+                (MatchVia.SKILL, n / CATEGORY_FULL, strength(c.skill, n, n))
+                for n in range(CATEGORY_FULL - 1, 0, -1)
+            ),
+        ]
+    if c.skill is None:  # unknown to the KB: used when work mentions it
+        return [(MatchVia.SKILL, 1.0, text(c.term, TextWhere.WORK))]
+    return [
+        (MatchVia.SKILL, 1.0, has("evidenced_skills", c.skill)),
+        (MatchVia.PARENT, CREDIT[MatchVia.PARENT], has("evidenced_ancestors", c.skill)),
+        (MatchVia.CERTIFIED, CREDIT[MatchVia.CERTIFIED], has("cert_skills", c.skill)),
+    ]
 
 
-def category_credit(category: str, row: SearchRow) -> tuple[MatchVia | None, float]:
-    """A category is met in proportion to how many of its skills were used at work."""
-    strength = row.category_strength.get(category, 0)
-    if strength:
-        return MatchVia.SKILL, min(1.0, strength / CATEGORY_FULL)
-    return (MatchVia.LISTED, 0.0) if category in row.skill_categories else (None, 0.0)
-
-
-def unknown_term_via(term: str, row: SearchRow, work: set[str]) -> MatchVia | None:
-    if all_found(term, work):
-        return MatchVia.SKILL  # seen in experience or projects: that is evidence
-    return MatchVia.LISTED if term in row.unmapped_skills else None
-
-
-def concept_credit(
-    c: Concept, row: SearchRow, words: set[str], work: set[str]
-) -> tuple[MatchVia | None, float]:
+def listed_tests(c: Concept) -> list[ScoreTest]:
+    """Listed but not shown: no credit, and the words appearing don't earn text credit."""
     if c.category and c.skill:
-        return category_credit(c.skill, row)
-    via = known_skill_via(c.skill, row) if c.skill else unknown_term_via(c.term, row, work)
-    if via is None and all_found(c.term, words):
-        via = MatchVia.TEXT
-    return via, CREDIT[via] if via else 0.0
+        return [has("skill_categories", c.skill)]
+    if c.skill is None:
+        return [has("unmapped_skills", c.term)]
+    return [has(f, c.skill) for f in LISTED_FIELDS]
 
 
-def by_recency(jobs: Iterable[Job]) -> list[Job]:
-    """Current jobs first, then by end and start date, latest first."""
-    return sorted(
-        jobs, key=lambda j: (j.end is None, j.end or date.min, j.start or date.min), reverse=True
-    )
+def _clause(
+    part: str,
+    item: int,
+    via: MatchVia | None,
+    points: float,
+    must: ScoreTest,
+    unless: list[ScoreTest],
+) -> ScoreClause:
+    return ScoreClause(part=part, item=item, via=via, points=points, must=[must], must_not=unless)
 
 
-def title_quality(title: str, asked: Asked, title_categories: dict[str, set[str]]) -> float:
-    words = set(term_key(title).split())
-    scores = [sum(found(w, words) for w in asked.words) / len(asked.words)] if asked.words else []
-    if asked.titles:
-        scores.append(1.0 if title.strip().lower() in asked.titles else 0.0)
-    if asked.categories:
-        fits = title_categories.get(title, set()) & set(asked.categories)
-        scores.append(1.0 if fits else 0.0)
-    return max(scores, default=0.0)
+def concept_clauses(c: Concept, item: int, share: float) -> list[ScoreClause]:
+    """Each way to meet an asked skill, excluding the better ways, so it scores once."""
+    clauses: list[ScoreClause] = []
+    better: list[ScoreTest] = []
+    for via, credit, test in skill_ways(c):
+        clauses.append(
+            _clause("skills", item, via, share * credit, test, [] if c.category else better)
+        )
+        better = [*better, test]
+    if not c.category:  # the words appear, but not as a used, implied or certified skill
+        unless = [*better, *listed_tests(c)]
+        points = share * CREDIT[MatchVia.TEXT]
+        clauses.append(_clause("skills", item, MatchVia.TEXT, points, text(c.term), unless))
+    return clauses
 
 
-def title_fit(asked: Asked, jobs: list[Job], title_categories: dict[str, set[str]]) -> float:
-    return max(
-        (
-            RECENCY[min(rank, len(RECENCY) - 1)] * title_quality(j.title, asked, title_categories)
-            for rank, j in enumerate(by_recency(jobs))
-        ),
-        default=0.0,
-    )
-
-
-def experience_fit(years: float | None, low: float | None, high: float | None) -> float:
-    if years is None:
-        return 0.0
-    if low and years < low:
-        return years / low
-    if high is not None and years > high:
-        return OVER_MAX_YEARS
-    return 1.0
-
-
-class _Terms:
-    """Matched and missing terms, collected while scoring."""
-
-    def __init__(self) -> None:
-        self.matched: list[MatchedTerm] = []
-        self.missing: list[str] = []
-
-    def add(self, term: str, via: MatchVia | None, skill: str | None = None) -> None:
-        if via is None:
-            self.missing.append(term)
+def title_clauses(kind: TestKind, value: str, share: float) -> list[ScoreClause]:
+    """One title item, credited by the most recent job whose title meets it."""
+    clauses: list[ScoreClause] = []
+    newer: list[ScoreTest] = []
+    for where, recency in RECENCY:
+        if kind is TestKind.HAS:
+            test = has(f"titles.{where}_categories", value)
         else:
-            self.matched.append(MatchedTerm(term=term, via=via, skill=skill))
-
-    def coverage(self) -> int:
-        asked = len(self.matched) + len(self.missing)
-        return round(100 * len(self.matched) / asked) if asked else 100
-
-
-def term_parts(asked: Asked, row: SearchRow, terms: _Terms) -> dict[str, float]:
-    """Skills and keywords parts (0-1), recording each term as matched or missing."""
-    words, work = hit_words(row), hit_words(row, WORK_SECTIONS)
-    parts: dict[str, float] = {}
-    if asked.concepts:
-        credits = []
-        for c in asked.concepts:
-            via, credit = concept_credit(c, row, words, work)
-            terms.add(c.term, via, c.skill)
-            credits.append(credit)
-        parts["skills"] = sum(credits) / len(credits)
-    if asked.words:
-        hits = [found(w, words) for w in asked.words]
-        for w, hit in zip(asked.words, hits, strict=True):
-            terms.add(w, MatchVia.TEXT if hit else None)
-        parts["keywords"] = sum(hits) / len(hits)
-    return parts
+            test = ScoreTest(kind=kind, value=value, where=where)
+        clauses.append(_clause("title", -1, None, share * recency, test, newer))
+        newer = [*newer, test]
+    return clauses
 
 
-def other_parts(
-    asked: Asked, row: SearchRow, title_categories: dict[str, set[str]]
-) -> dict[str, float]:
-    """Title, experience and filter parts (0-1), only for what was asked."""
-    parts: dict[str, float] = {}
-    if asked.asks_title():
-        parts["title"] = title_fit(asked, row.jobs, title_categories)
-    if asked.min_years is not None or asked.max_years is not None:
-        parts["experience"] = experience_fit(row.years_experience, asked.min_years, asked.max_years)
-    if asked.certifications:
-        parts["certifications"] = 1.0  # search only returns resumes holding one
-    if asked.requirements:
-        parts["requirements"] = 1.0  # likewise: exact filters are met by every result
-    return parts
+def score_clauses(asked: Asked) -> list[ScoreClause]:
+    """The match % as clauses: a resume's % is the sum of points of the clauses it meets.
+
+    Experience, certifications and the other requirements are search filters, so every
+    result meets them (the years filter only returns resumes in range): they add a
+    constant."""
+    parts = asked.parts()
+    if not parts:
+        return []
+    scale = 100 / sum(WEIGHTS[p] for p in parts)
+
+    def share(part: str, count: int) -> float:
+        return WEIGHTS[part] * scale / count
+
+    clauses: list[ScoreClause] = []
+    for i, c in enumerate(asked.concepts):
+        clauses += concept_clauses(c, i, share("skills", len(asked.concepts)))
+    for i, w in enumerate(asked.words, start=len(asked.concepts)):
+        points = share("keywords", len(asked.words))
+        clauses.append(_clause("keywords", i, MatchVia.TEXT, points, text(w), []))
+    items = asked.title_items()
+    for kind, value in items:
+        clauses += title_clauses(kind, value, share("title", len(items)))
+    for part in ("experience", "certifications", "requirements"):
+        if part in parts:
+            clauses.append(_clause(part, -1, None, share(part, 1), ALWAYS, []))
+    return clauses
 
 
-def match_score(
-    asked: Asked, row: SearchRow, title_categories: dict[str, set[str]] | None = None
-) -> MatchScore | None:
-    """ATS-style fit of `row` to `asked`, 0-100 in parts. None when nothing was asked."""
-    if not asked.asks_anything():
-        return None
-    terms = _Terms()
-    parts = term_parts(asked, row, terms) | other_parts(asked, row, title_categories or {})
-    weight = sum(WEIGHTS[p] for p in parts)
-    total = round(100 * sum(WEIGHTS[p] * v for p, v in parts.items()) / weight)
-    return MatchScore(
-        total=total,
-        coverage=terms.coverage(),
-        matched=terms.matched,
-        missing=terms.missing,
-        **{p: round(100 * v) for p, v in parts.items()},
+# --- explaining: the same clauses, answered for one resume ---
+
+
+def text_tests(clauses: Iterable[ScoreClause]) -> list[ScoreTest]:
+    """Tests only the search engine can answer (words in text, with synonyms and typos)."""
+    found = {t.key: t for c in clauses for t in [*c.must, *c.must_not] if t.kind is TestKind.TEXT}
+    return list(found.values())
+
+
+def titles_at(row: SearchRow, where: TextWhere) -> list[str]:
+    t = row.titles
+    if where is TextWhere.TITLE_NOW:
+        return [t.now] if t.now else []
+    if where is TextWhere.TITLE_BEFORE:
+        return [t.before] if t.before else []
+    return t.older
+
+
+def field_values(row: SearchRow, name: str) -> list[str]:
+    if name.startswith("titles."):
+        values: list[str] = getattr(row.titles, name.removeprefix("titles."))
+        return values
+    found: list[str] = getattr(row, name)
+    return found
+
+
+def holds(test: ScoreTest, row: SearchRow, text_hits: set[str]) -> bool:
+    if test.kind is TestKind.TEXT:
+        return test.key in text_hits
+    if test.kind is TestKind.HAS:
+        return test.value in field_values(row, test.field)
+    if test.kind is TestKind.STRENGTH:
+        n = row.category_strength.get(test.value, 0)
+        return n >= test.low and (test.high is None or n <= test.high)
+    if test.kind is TestKind.EXACT_TITLE:
+        return any(t.strip().lower() == test.value for t in titles_at(row, test.where))
+    return True  # ALWAYS
+
+
+def met(clause: ScoreClause, row: SearchRow, text_hits: set[str]) -> bool:
+    return all(holds(t, row, text_hits) for t in clause.must) and not any(
+        holds(t, row, text_hits) for t in clause.must_not
     )
+
+
+def explain(
+    asked: Asked, clauses: list[ScoreClause], row: SearchRow, text_hits: set[str]
+) -> MatchScore | None:
+    """The match % of `row` in parts, from the same clauses the search ranked by.
+
+    `text_hits` holds the keys of the text tests the engine found true for this resume."""
+    if not clauses:
+        return None
+    hits = [c for c in clauses if met(c, row, text_hits)]
+    via = {c.item: c.via for c in hits if c.via is not None}
+    matched, missing = _terms(asked, row, via, text_hits)
+    earned = earned_parts(asked, hits)
+    return MatchScore(
+        total=round(sum(earned.values())),
+        coverage=coverage(len(matched), len(missing)),
+        matched=matched,
+        missing=missing,
+        **{p: round(100 * points / full_points(asked, p)) for p, points in earned.items()},
+    )
+
+
+def coverage(matched: int, missing: int) -> int:
+    """Share of asked terms found at all (100 when no terms were asked)."""
+    return round(100 * matched / (matched + missing)) if matched + missing else 100
+
+
+def full_points(asked: Asked, part: str) -> float:
+    """How many of the 100 points a part is worth for this search."""
+    return WEIGHTS[part] * 100 / sum(WEIGHTS[p] for p in asked.parts())
+
+
+def earned_parts(asked: Asked, hits: list[ScoreClause]) -> dict[str, float]:
+    return {p: sum(c.points for c in hits if c.part == p) for p in asked.parts()}
+
+
+def _terms(
+    asked: Asked, row: SearchRow, via: dict[int, MatchVia], text_hits: set[str]
+) -> tuple[list[MatchedTerm], list[str]]:
+    matched: list[MatchedTerm] = []
+    missing: list[str] = []
+    for i, (term, skill) in enumerate(asked.items()):
+        found = via.get(i)
+        if found is None and i < len(asked.concepts):
+            listed = any(holds(t, row, text_hits) for t in listed_tests(asked.concepts[i]))
+            found = MatchVia.LISTED if listed else None
+        if found is None:
+            missing.append(term)
+        else:
+            matched.append(MatchedTerm(term=term, via=found, skill=skill))
+    return matched, missing
