@@ -6,7 +6,7 @@ Search about 11k PDF resumes three ways:
 - **NLP / intent**: understands meaning, so a search for **cloud** also finds a resume that only says **AWS**.
 - **ID**: open a resume by ID, or find resumes **similar** to it.
 
-Every search can be narrowed with filters (skills, category, years of experience, company, title, location, education, certifications, languages, date). Every result shows a **match %** with a breakdown (skill coverage, meaning, constraints) and highlights where it matched, and each resume lists **similar candidates**.
+Every search can be narrowed with filters (skills, category, years of experience, company, title, location, education, certifications, languages, date). Every result shows an ATS-style **match %** with a breakdown (skills used at work, title, experience, keywords, certifications, requirements; a skill only in the skills list earns nothing) and highlights where it matched, and each resume lists **similar candidates**.
 
 **Bonus:** paste a **job description** to get candidates ranked by match %, with what's missing ("missing: Kubernetes"), and pick them into a shortlist.
 
@@ -156,7 +156,7 @@ limit. Rerun the command to continue where it stopped. `EXTRACTOR=heuristic` is 
 
 ### Knowledge base
 ```bash
-python -m scripts.import_kb --retag                 # curated core + O*NET 31.1 (downloaded), re-tag every resume
+python -m scripts.import_kb --retag                 # curated core + O*NET 31.1 (downloaded), re-tag every resume (also computes skill evidence for match %)
 python -m scripts.import_kb --core-only             # offline: curated core only
 python -m scripts.propose_kb --limit 100            # LLM proposals for the most-seen unknown terms
 ```
