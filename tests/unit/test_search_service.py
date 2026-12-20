@@ -2,8 +2,9 @@ import pytest
 
 from app.core.limits import MAX_HIGHLIGHTS
 from app.models.search import SearchFilters, SearchRequest, SortOrder
+from app.services.kb_core import core_skills
 from app.services.kb_service import KbService
-from app.services.search_service import SearchService, exact, meaningful
+from app.services.search_service import SearchService, exact, meaningful, query_plan
 from tests.fakes.fake_resume_repository import FakeResumeRepository
 from tests.fakes.fake_search_repository import FakeSearchRepository, highlight, row
 from tests.fakes.fake_skill_repository import FakeKbCandidateRepository, FakeSkillRepository
@@ -88,20 +89,34 @@ async def test_later_pages_skip_counts_and_the_last_has_no_cursor(
 
 async def test_hits_carry_match_and_a_few_highlights(repo: FakeSearchRepository) -> None:
     hits = [highlight("experience", "Python")] * (MAX_HIGHLIGHTS + 2)
-    repo.rows = [row(1, skills=["python"], highlights=hits)]
+    repo.rows = [row(1, skills=["python"], evidenced_skills=["python"], highlights=hits)]
     kb = KbService(FakeSkillRepository(), FakeKbCandidateRepository(), FakeResumeRepository())
     page = await SearchService(repo, kb).keyword(SearchRequest(q="python fintech"))
     hit = page.items[0]
     assert len(hit.highlights) == MAX_HIGHLIGHTS
-    assert hit.match is not None and hit.match.total == 50 and hit.match.missing == ["fintech"]
+    assert hit.match is not None and hit.match.missing == ["fintech"]
+    # skills 100 (used at work), keywords 0, title 0 (no jobs): (40 + 0 + 0) / 70
+    assert (hit.match.skills, hit.match.keywords, hit.match.total) == (100, 0, 57)
     assert "skill_ancestors" not in hit.model_dump()  # internal fields stay internal
 
 
 async def test_filter_skills_count_toward_the_match(
     service: SearchService, repo: FakeSearchRepository
 ) -> None:
-    repo.rows = [row(1, skill_ancestors=["aws"]), row(2, unmapped_skills=["databricks"])]
+    repo.rows = [
+        row(1, evidenced_ancestors=["aws"]),
+        row(2, unmapped_skills=["databricks"], highlights=[highlight("projects", "Databricks")]),
+        row(3, skills=["aws"], unmapped_skills=["databricks"]),
+    ]
     page = await service.keyword(SearchRequest(filters=SearchFilters(skills=["aws", "databricks"])))
-    scores = [h.match.total if h.match else None for h in page.items]
-    assert scores == [38, 50]  # (0.75 + 0) / 2 and (0 + 1) / 2
+    scores = [h.match.skills if h.match else None for h in page.items]
+    assert scores == [38, 50, 0]  # implied 0.75 / used in a project 1.0 / only listed 0
     assert page.items[0].match and page.items[0].match.matched[0].term == "AWS"
+
+
+def test_query_plan_ranks_query_categories_and_required_skills() -> None:
+    skills = core_skills()
+    request = SearchRequest(q="the cloud", filters=SearchFilters(skills=["python"]))
+    plan = query_plan(request, [skills["cloud"]], {"python": skills["python"]})
+    assert plan.text == "cloud" and plan.rank_categories == ["cloud"]
+    assert plan.skills == ["cloud", "python"]

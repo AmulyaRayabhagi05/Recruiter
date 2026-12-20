@@ -1575,14 +1575,97 @@
             "maximum": 100.0,
             "minimum": 0.0,
             "title": "Total",
-            "description": "Match %, for people (ranking is separate)"
+            "description": "Fit %, for people (ranking is separate)"
           },
           "coverage": {
             "type": "integer",
             "maximum": 100.0,
             "minimum": 0.0,
             "title": "Coverage",
-            "description": "Share of the asked-for terms it has"
+            "description": "Share of asked-for terms found at all"
+          },
+          "skills": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skills",
+            "description": "Asked skills used in work (listed-only: no credit)"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title",
+            "description": "Job titles fit (current job counts most)"
+          },
+          "experience": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Experience",
+            "description": "Years against the asked range"
+          },
+          "keywords": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keywords",
+            "description": "Other asked words found in the resume"
+          },
+          "certifications": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Certifications"
+          },
+          "requirements": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requirements",
+            "description": "Company, location, language filters met"
           },
           "matched": {
             "items": {
@@ -1606,13 +1689,16 @@
           "total",
           "coverage"
         ],
-        "title": "MatchScore"
+        "title": "MatchScore",
+        "description": "ATS-style fit. Each part is 0-100, or null when the search didn't ask about it;\n`total` weighs the asked parts (skills 40, title 20, experience 20, keywords 10,\ncertifications 5, other requirements 5), re-weighted to 100."
       },
       "MatchVia": {
         "type": "string",
         "enum": [
           "skill",
           "parent",
+          "certified",
+          "listed",
           "text"
         ],
         "title": "MatchVia"
@@ -1902,6 +1988,33 @@
             "title": "Unmapped Skills",
             "description": "Skills not in the knowledge base yet (queued for review)",
             "default": []
+          },
+          "evidenced_skills": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Evidenced Skills",
+            "description": "Skills that appear in work experience or projects, not only listed",
+            "default": []
+          },
+          "evidenced_ancestors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Evidenced Ancestors",
+            "description": "What the evidenced skills imply through the KB (aws -> cloud)",
+            "default": []
+          },
+          "category_strength": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Category Strength",
+            "description": "Evidenced skills per category: how strongly the resume fits it",
+            "default": {}
           },
           "jobs": {
             "items": {

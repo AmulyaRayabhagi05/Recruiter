@@ -22,10 +22,10 @@ from app.models.search import (
     SearchRow,
     SkillFilter,
 )
-from app.models.skill import Skill
+from app.models.skill import Skill, SkillKind
 from app.services.kb_graph import term_key
 from app.services.kb_service import KbService
-from app.services.match_score import Concept, match_score
+from app.services.match_score import Asked, Concept, match_score
 
 logger = logging.getLogger(__name__)
 
@@ -49,10 +49,10 @@ def meaningful(words: list[str]) -> list[str]:
     return [w for w in words if w not in STOPWORDS]
 
 
-def to_hit(row: SearchRow, concepts: list[Concept]) -> SearchHit:
+def to_hit(row: SearchRow, asked: Asked, title_categories: dict[str, set[str]]) -> SearchHit:
     return SearchHit(
         **row.model_dump(include=CARD_FIELDS),
-        match=match_score(concepts, row),
+        match=match_score(asked, row, title_categories),
         highlights=row.highlights[:MAX_HIGHLIGHTS],
     )
 
@@ -86,10 +86,42 @@ def required_ids(f: SearchFilters, known: dict[str, Skill]) -> list[str]:
 
 def filter_concepts(plan: SearchPlan, known: dict[str, Skill]) -> list[Concept]:
     by_id = {s.id: s for s in known.values()}
-    return [
+    skills = [
         Concept(by_id[s.ids[0]].name, s.ids[0]) if s.ids else Concept(s.term)
         for s in plan.required_skills
     ]
+    categories = [
+        Concept(by_id[c].name if c in by_id else c, c, category=True) for c in plan.categories
+    ]
+    return skills + categories
+
+
+def asked_of(
+    plan: SearchPlan, f: SearchFilters, concepts: list[Concept], words: list[str]
+) -> Asked:
+    return Asked(
+        concepts=concepts,
+        words=words,
+        titles=plan.titles,
+        min_years=f.min_years,
+        max_years=f.max_years,
+        certifications=bool(f.certifications),
+        requirements=bool(f.companies or f.locations or f.languages),
+    )
+
+
+def query_plan(request: SearchRequest, skills: list[Skill], known: dict[str, Skill]) -> SearchPlan:
+    f = request.filters
+    return filter_plan(f, known).model_copy(
+        update={
+            "text": " ".join(meaningful(term_key(request.q or "").split())) or None,
+            # Required skills rank too: a resume stating them beats one that only
+            # implies them, even when browsing without a query.
+            "skills": list(dict.fromkeys([s.id for s in skills] + required_ids(f, known))),
+            "sort": request.sort,
+            "rank_categories": [s.id for s in skills if s.kind is SkillKind.CATEGORY],
+        }
+    )
 
 
 class SearchService:
@@ -106,17 +138,13 @@ class SearchService:
         words = meaningful(words)
         f = request.filters
         known = await self._kb.lookup([*f.skills, *f.categories, *f.certifications])
-        plan = filter_plan(f, known).model_copy(
-            update={
-                "text": " ".join(meaningful(term_key(request.q or "").split())) or None,
-                # Required skills rank too: a resume stating them beats one that only
-                # implies them, even when browsing without a query.
-                "skills": list(dict.fromkeys([s.id for s in skills] + required_ids(f, known))),
-                "sort": request.sort,
-            }
-        )
-        concepts = [Concept(s.name, s.id) for s in skills] + [Concept(w) for w in words]
-        concepts += filter_concepts(plan, known)
+        plan = query_plan(request, skills, known)
+        # A category named in the query ("data", "security") is judged by fit, like a
+        # category filter, but it ranks instead of filtering.
+        concepts = [
+            Concept(s.name, s.id, category=s.kind is SkillKind.CATEGORY) for s in skills
+        ] + filter_concepts(plan, known)
+        asked = asked_of(plan, f, concepts, words)
 
         rows, (total, facets) = await asyncio.gather(
             self._repo.search(plan, request.limit + 1, request.cursor),
@@ -124,6 +152,7 @@ class SearchService:
         )
         # One extra row tells us whether there is a next page, without counting.
         page, has_more = rows[: request.limit], len(rows) > request.limit
+        title_categories = await self._title_categories(asked, page)
         logger.info(
             "search.keyword",
             extra={
@@ -136,12 +165,18 @@ class SearchService:
             },
         )
         return SearchPage(
-            items=[to_hit(row, concepts) for row in page],
+            items=[to_hit(row, asked, title_categories) for row in page],
             next_cursor=page[-1].token if has_more else None,
             total=total,
             facets=facets,
             understood=QueryUnderstanding(skills=[s.id for s in skills], words=words),
         )
+
+    async def _title_categories(self, asked: Asked, page: list[SearchRow]) -> dict[str, set[str]]:
+        # Only when a category was asked for, and one KB lookup for the whole page.
+        if not asked.categories:
+            return {}
+        return await self._kb.categories_in([j.title for row in page for j in row.jobs])
 
     async def _counts(self, plan: SearchPlan, first_page: bool) -> tuple[int | None, Facets | None]:
         # Counts only on the first page: they don't change while paging, and each costs

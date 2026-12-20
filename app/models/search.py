@@ -19,6 +19,7 @@ from app.core.limits import (
     MAX_QUERY_LEN,
     MAX_YEARS,
 )
+from app.models.resume import Job
 
 Value = Annotated[str, Field(min_length=1, max_length=MAX_FILTER_VALUE_LEN)]
 Values = Annotated[list[Value], Field(max_length=MAX_FILTER_VALUES)]
@@ -76,8 +77,10 @@ class SearchRequest(BaseModel):
 
 
 class MatchVia(StrEnum):
-    SKILL = "skill"  # listed as a skill or proven by a certification
-    PARENT = "parent"  # implied through the KB (asked for cloud, has aws); counts partly
+    SKILL = "skill"  # used in work experience or projects (full credit)
+    PARENT = "parent"  # implied by a skill used in work (asked for cloud, used aws)
+    CERTIFIED = "certified"  # proven by a certification, not seen in work
+    LISTED = "listed"  # only in the skills list, no evidence in work: no credit, like an ATS
     TEXT = "text"  # only the words appear in the resume
 
 
@@ -87,9 +90,22 @@ class MatchedTerm(BaseModel):
     skill: str | None = Field(None, description="KB skill id, when the term is a known skill")
 
 
+Part = Annotated[int | None, Field(ge=0, le=100)]
+
+
 class MatchScore(BaseModel):
-    total: int = Field(ge=0, le=100, description="Match %, for people (ranking is separate)")
-    coverage: int = Field(ge=0, le=100, description="Share of the asked-for terms it has")
+    """ATS-style fit. Each part is 0-100, or null when the search didn't ask about it;
+    `total` weighs the asked parts (skills 40, title 20, experience 20, keywords 10,
+    certifications 5, other requirements 5), re-weighted to 100."""
+
+    total: int = Field(ge=0, le=100, description="Fit %, for people (ranking is separate)")
+    coverage: int = Field(ge=0, le=100, description="Share of asked-for terms found at all")
+    skills: Part = Field(None, description="Asked skills used in work (listed-only: no credit)")
+    title: Part = Field(None, description="Job titles fit (current job counts most)")
+    experience: Part = Field(None, description="Years against the asked range")
+    keywords: Part = Field(None, description="Other asked words found in the resume")
+    certifications: Part = None
+    requirements: Part = Field(None, description="Company, location, language filters met")
     matched: list[MatchedTerm] = []
     missing: list[str] = []
 
@@ -162,6 +178,7 @@ class SkillFilter(BaseModel):
 class SearchPlan(BaseModel):
     text: str | None = None
     skills: list[str] = []  # KB ids from the query: rank direct > certification > parent
+    rank_categories: list[str] = []  # categories named in the query: rank by fit, not filter
     required_skills: list[SkillFilter] = []
     categories: list[str] = []
     companies: list[str] = []
@@ -188,7 +205,11 @@ class SearchRow(BaseModel):
     skill_ancestors: list[str] = []
     skill_categories: list[str] = []
     unmapped_skills: list[str] = []
+    evidenced_skills: list[str] = []
+    evidenced_ancestors: list[str] = []
+    category_strength: dict[str, int] = {}
     cert_skills: list[str] = []
+    jobs: list[Job] = []
     updated_at: datetime
     highlights: list[Highlight] = []
     token: str = Field(description="Search position, for the next page")

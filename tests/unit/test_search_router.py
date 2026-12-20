@@ -10,6 +10,7 @@ from app.api.dependencies import (
 )
 from app.core.errors import UpstreamError
 from app.core.limits import MAX_FILTER_VALUES, MAX_QUERY_LEN
+from app.models.resume import Job
 from app.models.search import Facets, SearchPlan, SearchRow
 from tests.fakes.fake_resume_repository import FakeResumeRepository
 from tests.fakes.fake_search_repository import FakeSearchRepository, highlight, row
@@ -28,9 +29,15 @@ def kb(app: FastAPI) -> None:
 
 @pytest.fixture
 def repo(app: FastAPI) -> FakeSearchRepository:
-    fake = FakeSearchRepository(
-        [row(1, skills=["aws"], highlights=[highlight("experience", "AWS")]), row(2)]
+    cloud_engineer = row(
+        1,
+        skills=["aws"],
+        evidenced_skills=["aws"],
+        category_strength={"cloud": 3},
+        jobs=[Job(company="Acme", title="Cloud Engineer")],
+        highlights=[highlight("experience", "AWS")],
     )
+    fake = FakeSearchRepository([cloud_engineer, row(2)])
     app.dependency_overrides[get_search_repository] = lambda: fake
     return fake
 
@@ -42,7 +49,10 @@ def test_keyword_search_returns_cards_with_match_and_counts(client: TestClient) 
     body = res.json()
     assert body["understood"] == {"skills": ["aws"], "words": []}
     first = body["items"][0]
-    assert first["match"]["total"] == 100 and first["highlights"][0]["section"] == "experience"
+    # aws used at work, strong in cloud, and the current title is a cloud job.
+    match = first["match"]
+    assert (match["total"], match["skills"], match["title"]) == (100, 100, 100)
+    assert first["highlights"][0]["section"] == "experience"
     assert "contact" not in first and "token" not in first
     assert body["next_cursor"] == "tok1" and body["total"] == 2
     assert body["facets"]["categories"] == [{"value": "cloud", "count": 2}]
