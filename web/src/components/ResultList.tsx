@@ -34,6 +34,7 @@ export function ResultList({
   panelTop?: (resume: Resume) => ReactNode;
 }) {
   const preview = useLoad(selected?.id ?? null, () => getResume(selected!.id));
+  const current = preview.data?.id === selected?.id ? preview.data : null;
   return (
     <div className={`split ${selected ? "open" : ""}`}>
       <section className="card list" aria-label="Results">
@@ -64,8 +65,20 @@ export function ResultList({
             </button>
           </div>
           {preview.error && <p className="error card" role="alert">{preview.error}</p>}
-          {preview.data && panelTop?.(preview.data)}
-          {preview.data && <ResumeView key={preview.data.id} resume={preview.data} match={selected.match} />}
+          {/* Only the person clicked: while the next one loads (seconds on a free host) the
+              panel says so, instead of staying blank or showing the previous person. */}
+          {current ? (
+            <>
+              {panelTop?.(current)}
+              <ResumeView key={current.id} resume={current} match={selected.match} />
+            </>
+          ) : (
+            !preview.error && (
+              <div className="card loading-card" role="status">
+                <span className="spinner" aria-hidden="true" /> Loading {selected.name}'s resume…
+              </div>
+            )
+          )}
         </section>
       )}
     </div>

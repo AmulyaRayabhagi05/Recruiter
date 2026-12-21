@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import type { QueryUnderstanding, Resume, SearchHit, SearchMode, SearchPage as Page, SearchRequest } from "../api";
-import { getResume, search } from "../api";
+import type { QueryUnderstanding, Resume, SearchHit, SearchPage as Page, SearchRequest } from "../api";
+import { ApiError, getResume, looksLikeId, search } from "../api";
 import { FilterBar, type FilterKey, type Filters } from "../components/FilterBar";
 import { ResultList } from "../components/ResultList";
 import { label } from "../format";
@@ -58,21 +58,34 @@ function readAs(u: QueryUnderstanding): string[] {
 export function SearchPage() {
   const [params, setParams] = useSearchParams();
   const q = params.get("q") ?? "";
-  const mode = (params.get("mode") ?? "nlp") as SearchMode | "id";
   const filters = readFilters(params);
   const request = toRequest(q, filters);
   // Nothing asked yet: list everyone (newest first) instead of an empty page. Keyword
   // search with no words browses; it is the same call the filters then narrow.
   const asked = q !== "";
-  const searchMode: SearchMode = asked && mode !== "id" ? mode : "keyword";
-  const key = JSON.stringify([mode, request]);
+  const idLike = asked && looksLikeId(q);
+  const key = JSON.stringify(request);
 
-  const { first, items, cursor, loadMore, loadingMore } = usePaged(key, (after) =>
-    asked && mode === "id" ? getResume(q).then(pageOf) : search(searchMode, { ...request, cursor: after }),
-  );
+  // The kind of search is decided here, not picked by the recruiter: an id opens that
+  // resume (and falls back to a search when no resume has it); anything else is read as
+  // plain language, which also does everything keyword search does.
+  async function load(after?: string): Promise<Page> {
+    if (idLike && !after) {
+      try {
+        return pageOf(await getResume(q));
+      } catch (e) {
+        if (!(e instanceof ApiError && e.status === 404)) throw e;
+      }
+    }
+    return search(asked ? "nlp" : "keyword", { ...request, cursor: after });
+  }
+
+  const { first, items, cursor, loadMore, loadingMore } = usePaged(key, load);
   const [picked, setPicked] = useState<string | null>(null);
-  // The side panel opens on a click; an ID search opens its one resume straight away.
-  const selected = items.find((h) => h.id === picked) ?? (mode === "id" && asked ? items[0] : undefined);
+  // An ID page has no facets; a search's first page always does.
+  const byId = idLike && first.data !== null && first.data.facets === null;
+  // The side panel opens on a click; a resume found by id opens straight away.
+  const selected = items.find((h) => h.id === picked) ?? (byId ? items[0] : undefined);
 
   function update(change: (p: URLSearchParams) => void) {
     const next = new URLSearchParams(params);
@@ -84,7 +97,7 @@ export function SearchPage() {
   const count = first.data?.total ?? items.length;
   return (
     <div className="search-page">
-      {mode !== "id" && (
+      {!byId && (
         <FilterBar
           filters={filters}
           facets={first.data?.facets ?? null}
@@ -108,6 +121,7 @@ export function SearchPage() {
                 <strong>
                   {count.toLocaleString()} {asked ? (count === 1 ? "result" : "results") : count === 1 ? "person" : "people"}
                 </strong>
+                {byId && <span className="muted small">Found by resume ID</span>}
                 {understood.length > 0 && <span className="muted small">Read as: {understood.join(" · ")}</span>}
               </>
             )}

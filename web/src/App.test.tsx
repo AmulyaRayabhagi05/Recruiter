@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { App } from "./App";
-import { ApiError, fileUrl, getResume } from "./api";
+import { ApiError, fileUrl, getResume, looksLikeId } from "./api";
 import { fakeFetch, hit, ID_A, ID_B, page, resume, type Routes } from "./fixtures";
 import { band, initials, jobDates, label, years } from "./format";
 
@@ -33,7 +33,7 @@ describe("search page", () => {
   });
 
   it("lists results with match %, reading and missing terms, and opens a profile on click", async () => {
-    renderAt("/?q=senior+python&mode=nlp", SEARCH);
+    renderAt("/?q=senior+python", SEARCH);
     expect(await screen.findByText("2 results")).toBeInTheDocument();
     expect(screen.getByText(/Read as: python · engineer · 5\+ yrs · in austin · AWS certified · senior · \+ meaning/)).toBeInTheDocument();
     const results = screen.getByRole("region", { name: "Results" });
@@ -63,7 +63,7 @@ describe("search page", () => {
   });
 
   it("previews the result clicked", async () => {
-    renderAt("/?q=python&mode=nlp", SEARCH);
+    renderAt("/?q=python", SEARCH);
     await userEvent.click(await screen.findByRole("button", { name: /Grace Hopper/ }));
     const preview = screen.getByRole("region", { name: "Preview" });
     expect(await within(preview).findByRole("heading", { name: "Grace Hopper" })).toBeInTheDocument();
@@ -73,28 +73,54 @@ describe("search page", () => {
     expect(screen.getByRole("link", { name: "Open full profile" })).toHaveAttribute("href", `/resumes/${ID_B}`);
   });
 
-  it("sends filters, and adds and removes them from the URL", async () => {
-    const calls = renderAt("/?q=python&mode=keyword&skill=aws", SEARCH);
-    await screen.findByText("1 result");
-    expect(calls[0].body).toMatchObject({ q: "python", filters: { skills: ["aws"] } });
+  it("sends filters, ticks several from checklists and removes them from the chips", async () => {
+    const calls = renderAt("/?q=python&skill=aws", SEARCH);
+    await screen.findByText("2 results");
+    expect(calls[0]).toMatchObject({ route: "POST /search/nlp", body: { q: "python", filters: { skills: ["aws"] } } });
 
-    await userEvent.selectOptions(screen.getByLabelText("Add category filter"), "cloud");
+    // The ticked skill stays listed and checked, and shows under the bar.
+    await userEvent.click(screen.getByText("Skills · 1"));
+    const skills = screen.getByRole("group", { name: "Skills" });
+    expect(within(skills).getByRole("checkbox", { name: "AWS" })).toBeChecked();
+    await userEvent.click(within(skills).getByRole("checkbox", { name: /machine learning/ }));
+    await userEvent.click(screen.getByText(/^Categories/));
+    await userEvent.click(within(screen.getByRole("group", { name: "Categories" })).getByRole("checkbox", { name: /cloud/ }));
     await userEvent.selectOptions(screen.getByLabelText("Minimum years"), "5");
     await userEvent.selectOptions(screen.getByLabelText("Minimum match"), "80");
     await waitFor(() =>
       expect(calls.at(-1)?.body).toMatchObject({
-        filters: { skills: ["aws"], categories: ["cloud"], min_years: 5 },
+        filters: { skills: ["aws", "machine-learning"], categories: ["cloud"], min_years: 5 },
         min_match: 80,
       }),
     );
-    await userEvent.click(screen.getByRole("button", { name: "Remove AWS" }));
+    const chips = screen.getByLabelText("Active filters");
+    await userEvent.click(within(chips).getByRole("button", { name: "Remove AWS" }));
     await userEvent.selectOptions(screen.getByLabelText("Minimum years"), "");
-    await waitFor(() => expect(calls.at(-1)?.body).toMatchObject({ filters: { skills: [], categories: ["cloud"] } }));
+    await waitFor(() =>
+      expect(calls.at(-1)?.body).toMatchObject({ filters: { skills: ["machine-learning"], categories: ["cloud"] } }),
+    );
     expect((calls.at(-1)?.body as { filters: object }).filters).not.toHaveProperty("min_years");
+
+    // Unticking in the list works too; a click elsewhere closes the open list.
+    await userEvent.click(screen.getByText(/^Skills/));
+    await userEvent.click(within(screen.getByRole("group", { name: "Skills" })).getByRole("checkbox", { name: /machine learning/ }));
+    await waitFor(() => expect(calls.at(-1)?.body).toMatchObject({ filters: { skills: [] } }));
+    await userEvent.click(document.body);
+    expect(document.querySelector("details.checklist[open]")).toBeNull();
+  });
+
+  it("hides a filter with nothing to choose from", async () => {
+    const empty = page([hit(ID_A, "Ada Lovelace")]);
+    empty.facets = { ...empty.facets!, skills: [], locations: [] };
+    renderAt("/?q=python", { "POST /search/nlp": { body: empty } });
+    await screen.findByText("1 result");
+    expect(screen.getByText(/^Categories/)).toBeInTheDocument();
+    expect(screen.queryByText(/^Skills/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Locations/)).not.toBeInTheDocument();
   });
 
   it("browses with filters only (no query)", async () => {
-    const calls = renderAt("/?category=cloud&mode=nlp", SEARCH);
+    const calls = renderAt("/?category=cloud", SEARCH);
     await screen.findByText("1 person");
     expect(calls[0].route).toBe("POST /search/keyword");
     expect(calls[0].body).toMatchObject({ filters: { categories: ["cloud"] } });
@@ -102,7 +128,7 @@ describe("search page", () => {
   });
 
   it("loads more results with the cursor", async () => {
-    const calls = renderAt("/?q=python&mode=nlp", {
+    const calls = renderAt("/?q=python", {
       ...SEARCH,
       "POST /search/nlp": (body) =>
         (body as { cursor?: string }).cursor
@@ -115,33 +141,104 @@ describe("search page", () => {
     expect(screen.queryByRole("button", { name: "Show more" })).not.toBeInTheDocument();
   });
 
-  it("finds one resume by id, without filters", async () => {
-    renderAt(`/?q=${ID_A}&mode=id`, SEARCH);
+  it("finds one resume by id on its own, without filters", async () => {
+    const calls = renderAt(`/?q=${ID_A}`, SEARCH);
     expect(await screen.findByText("1 result")).toBeInTheDocument();
+    expect(screen.getByText("Found by resume ID")).toBeInTheDocument();
+    expect(calls.map((c) => c.route)).not.toContain("POST /search/nlp");
     expect(screen.queryByLabelText("Minimum years")).not.toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "Ada Lovelace" })).toBeInTheDocument();
   });
 
-  it("shows API errors and empty results", async () => {
-    renderAt(`/?q=REF-9&mode=id`, {});
+  it("searches the words when no resume has that id, and shows API errors", async () => {
+    const calls = renderAt(`/?q=REF-9`, { "POST /search/nlp": { body: page([hit(ID_B, "Grace Hopper")]) } });
+    expect(await screen.findByRole("button", { name: /Grace Hopper/ })).toBeInTheDocument();
+    expect(calls.map((c) => c.route)).toEqual(["GET /resumes/by-external-id/REF-9", "POST /search/nlp"]);
+    expect(screen.queryByText("Found by resume ID")).not.toBeInTheDocument();
+  });
+
+  it("shows an error when the id lookup fails for another reason", async () => {
+    renderAt(`/?q=REF-9`, { "GET /resumes/by-external-id/REF-9": { status: 502, body: { detail: "Search is down" } } });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Search is down");
+  });
+
+  it("shows API errors", async () => {
+    renderAt(`/?q=python`, {});
     expect(await screen.findByRole("alert")).toHaveTextContent("Resume not found");
   });
 
   it("says when nothing matches", async () => {
-    renderAt("/?q=cobol&mode=keyword", { "POST /search/keyword": { body: page([], { total: 0 }) } });
+    renderAt("/?q=cobol", { "POST /search/nlp": { body: page([], { total: 0 }) } });
     expect(await screen.findByText(/No resumes match/)).toBeInTheDocument();
   });
 
-  it("submits the header search with its mode", async () => {
+  it("submits the header search, deciding the kind of search itself", async () => {
     const calls = renderAt("/", SEARCH);
     await screen.findByText("1 person");
-    await userEvent.selectOptions(screen.getByLabelText("Search mode"), "keyword");
+    expect(screen.queryByLabelText("Search mode")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Search" })); // empty: ignored
     expect(calls).toHaveLength(1);
     await userEvent.type(screen.getByLabelText("Search resumes"), " python ");
     await userEvent.click(screen.getByRole("button", { name: "Search" }));
-    await screen.findByText("1 result");
-    expect(calls.at(-1)).toMatchObject({ route: "POST /search/keyword", body: { q: "python" } });
+    await screen.findByText("2 results");
+    expect(calls.at(-1)).toMatchObject({ route: "POST /search/nlp", body: { q: "python" } });
+  });
+});
+
+const SUGGESTED: Routes = {
+  ...SEARCH,
+  "GET /search/suggest?q=dat": {
+    body: [
+      { text: "data engineer", kind: "title", count: 12 },
+      { text: "Databricks", kind: "skill", count: 1 },
+    ],
+  },
+};
+
+describe("search suggestions", () => {
+  it("completes from the portal's terms and searches the one picked with the keys", async () => {
+    const calls = renderAt("/", SUGGESTED);
+    await screen.findByText("1 person");
+    const box = screen.getByLabelText("Search resumes");
+    await userEvent.type(box, "dat");
+    const list = await screen.findByRole("listbox", { name: "Suggestions" });
+    expect(within(list).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "data engineerJob title · 12 people",
+      "DatabricksSkill · 1 person",
+    ]);
+    await userEvent.keyboard("{ArrowUp}{ArrowUp}{ArrowDown}{ArrowDown}{ArrowDown}");
+    expect(within(list).getAllByRole("option")[0]).toHaveAttribute("aria-selected", "true");
+    expect(box).toHaveAttribute("aria-activedescendant", "suggestion-0");
+    await userEvent.keyboard("{Enter}");
+    await screen.findByText("2 results");
+    expect(calls.at(-1)).toMatchObject({ route: "POST /search/nlp", body: { q: "data engineer" } });
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+  });
+
+  it("picks with a click, closes on Escape, and stays quiet for ids and finished words", async () => {
+    const calls = renderAt("/", SUGGESTED);
+    await screen.findByText("1 person");
+    const box = screen.getByLabelText("Search resumes");
+    await userEvent.type(box, "dat");
+    await screen.findByRole("listbox");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    await userEvent.type(box, "{Backspace}t");
+    await userEvent.click(await screen.findByRole("option", { name: /Databricks/ }));
+    await waitFor(() => expect(calls.at(-1)).toMatchObject({ body: { q: "Databricks" } }));
+    await userEvent.clear(screen.getByLabelText("Search resumes"));
+    await userEvent.type(screen.getByLabelText("Search resumes"), "SYN-000123");
+    await userEvent.type(screen.getByLabelText("Search resumes"), "{selectall}python ");
+    await new Promise((r) => setTimeout(r, 250));
+    expect(calls.filter((c) => c.route.startsWith("GET /search/suggest") && !c.route.endsWith("q=dat"))).toEqual([]);
+  });
+
+  it("keeps the box working when suggestions fail", async () => {
+    renderAt("/", SEARCH); // no suggest route: a 404
+    await screen.findByText("1 person");
+    await userEvent.type(screen.getByLabelText("Search resumes"), "dat");
+    await new Promise((r) => setTimeout(r, 250));
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
   });
 });
 
@@ -193,6 +290,13 @@ describe("api and format", () => {
     expect(calls[0].route).toBe("GET /resumes/by-external-id/REF%201");
     vi.stubGlobal("fetch", async () => ({ ok: false, status: 502, json: async () => Promise.reject(new Error("html")) }));
     await expect(getResume(ID_A)).rejects.toEqual(new ApiError(502, "Request failed (502)"));
+  });
+
+  it("tells ids from search words", () => {
+    for (const id of [ID_A, "SYN-000123", "HR-42", "ref_9a"]) expect(looksLikeId(id)).toBe(true);
+    for (const words of ["python", "c++", "ci-cd", "5+ years", "senior python engineer", "node-js", "aws s3"]) {
+      expect(looksLikeId(words)).toBe(false);
+    }
   });
 
   it("formats years, dates, initials, bands and labels", () => {

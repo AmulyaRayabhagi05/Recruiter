@@ -44,6 +44,17 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
   border: 1px solid transparent; background: #edf3f8; border-radius: 4px; padding: 8px 12px; font: inherit;
 }
 .search-box input { flex: 1; min-width: 0; }
+/* type-ahead suggestions under the search box */
+.suggest { position: relative; flex: 1; min-width: 0; display: flex; }
+.suggest ul {
+  position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 30;
+  margin: 0; padding: 4px 0; list-style: none; background: #fff; color: var(--text);
+  border: 1px solid #d0d7de; border-radius: 6px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
+}
+.suggest li { display: flex; align-items: baseline; gap: 12px; padding: 8px 12px; cursor: pointer; }
+.suggest li[aria-selected="true"], .suggest li:hover { background: #edf3f8; }
+.suggest-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.suggest-kind { font-size: 12px; color: var(--muted); white-space: nowrap; }
 .search-box input:focus, .search-box select:focus { outline: 2px solid var(--blue); background: #fff; }
 
 /* --- buttons and pills --- */
@@ -67,8 +78,10 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 20px; margin: 0 0 8px; }
 .filter-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 /* Full-width list until someone is picked, then list + side panel. */
-.split { display: grid; grid-template-columns: 1fr; gap: 16px; align-items: start; }
-.split.open { grid-template-columns: minmax(320px, 2fr) 3fr; }
+/* minmax(0, ...) (vs 1fr): a 1fr track can't shrink below its widest content, which made
+   the page wider than a phone screen. */
+.split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.split.open { grid-template-columns: minmax(320px, 2fr) minmax(0, 3fr); }
 .list { padding: 0; overflow: hidden; }
 .list-head { padding: 12px 16px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 2px; }
 .results { list-style: none; margin: 0; padding: 0; }
@@ -145,7 +158,9 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
 .certs li { display: flex; gap: 10px; align-items: flex-start; }
 .certs li > span:last-child { display: flex; flex-direction: column; }
 .cert-icon { flex: none; width: 28px; height: 28px; border-radius: 6px; background: #e6f4ea; color: var(--green); display: grid; place-items: center; font-weight: 700; }
-.pdf { display: block; width: 100%; height: 80vh; padding: 0; }
+.pdf { display: block; width: 100%; height: 80vh; border: 0; }
+.pdf-card { padding: 0; overflow: hidden; }
+.pdf-open { margin: 0; padding: 10px 12px; border-bottom: 1px solid var(--line); display: flex; justify-content: flex-end; }
 .download { display: flex; justify-content: center; padding: 8px 0 16px; }
 .profile { padding-top: 0; overflow: hidden; }
 .banner { height: 80px; margin: 0 -20px 0; background: linear-gradient(120deg, #0a66c2, #70b5f9); }
@@ -194,6 +209,77 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
 .chip-x { border: 0; background: none; cursor: pointer; color: inherit; font-size: 15px; line-height: 1; padding: 0 0 0 6px; }
 .page-tabs { margin: 8px 0; border-top: 0; padding: 0; }
 .shortlist-box textarea { width: 100%; resize: vertical; }
+.card.shortlist { padding: 4px 20px; } /* ul.plain zeroes the card padding */
 .shortlist li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .shortlist li:last-child { border-bottom: 0; }
 .shortlist .note { display: block; color: var(--text); margin-top: 2px; white-space: pre-line; }
+
+/* Filters as checklists */
+.filters { margin-bottom: 12px; }
+.filters .filter-bar { margin-bottom: 0; align-items: flex-start; }
+.checklist { position: relative; }
+.checklist summary { list-style: none; display: inline-flex; align-items: center; gap: 6px; user-select: none; }
+.checklist summary::-webkit-details-marker { display: none; }
+.checklist summary::after { content: "▾"; font-size: 11px; }
+.checklist[open] summary::after { content: "▴"; }
+.checklist fieldset {
+  position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; min-width: 240px; max-height: 340px; overflow-y: auto;
+  margin: 0; padding: 8px; background: #fff; border: 1px solid var(--line); border-radius: var(--radius);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+}
+.checklist legend { padding: 4px 6px 6px; float: left; width: 100%; }
+.checklist label { display: flex; align-items: center; gap: 8px; padding: 6px; border-radius: 6px; cursor: pointer; clear: both; }
+.checklist label:hover { background: var(--page); }
+.checklist label.checked { background: var(--blue-soft); color: var(--blue-dark); font-weight: 600; }
+.checklist label span:nth-child(2) { flex: 1; }
+.checklist input { width: 16px; height: 16px; accent-color: var(--blue); margin: 0; }
+.active-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
+.active-filters .chip { cursor: pointer; font: inherit; font-size: 13px; }
+.active-filters .chip:hover { background: #d6e6f8; }
+
+/* Loading a profile into the side panel */
+.loading-card { display: flex; align-items: center; gap: 10px; color: var(--muted); }
+.spinner { width: 18px; height: 18px; border: 2px solid var(--line); border-top-color: var(--blue); border-radius: 50%; animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Phones and small tablets */
+@media (max-width: 860px) {
+  .split.open { grid-template-columns: minmax(0, 1fr); }
+  /* The profile opens over the list, full screen, like an app's detail view. */
+  .split.open .preview {
+    position: fixed; inset: 0; z-index: 30; max-height: none; margin: 0; padding: 12px;
+    background: var(--page); overflow-y: auto;
+  }
+  .preview-head { position: sticky; top: 0; z-index: 1; padding: 4px 0 8px; background: var(--page); }
+  .profile-page { grid-template-columns: 1fr; }
+  .side { position: static; }
+}
+
+@media (max-width: 640px) {
+  .topbar-inner { flex-wrap: wrap; gap: 8px 12px; padding: 8px 12px; }
+  .logo { font-size: 16px; }
+  .nav { order: 2; margin-left: auto; }
+  .search-box { order: 3; flex: 1 1 100%; max-width: none; min-width: 0; }
+  .search-box .btn { padding: 8px 14px; }
+  .search-box input { font-size: 16px; } /* 16px+ keeps phones from zooming in on focus */
+  .page { padding: 12px; }
+  .card { padding: 14px; }
+  h1 { font-size: 20px; }
+  .filter-bar { gap: 6px; }
+  .checklist { position: static; }
+  .checklist fieldset { left: 12px; right: 12px; min-width: 0; top: auto; margin-top: 6px; }
+  .result { padding: 12px; gap: 10px; }
+  .avatar { width: 40px; height: 40px; }
+  .avatar.large { width: 80px; height: 80px; font-size: 26px; margin-top: -44px; }
+  .banner { height: 56px; }
+  .tabs { margin: 12px -14px 0; padding: 0 14px; }
+  .parts li { grid-template-columns: 110px 1fr 36px; gap: 6px; font-size: 13px; }
+  .pdf { display: none; } /* phones rarely show a PDF inside a page: use the open button */
+  .pdf-open { justify-content: center; border-bottom: 0; }
+  .req-row { grid-template-columns: 1fr 1fr; }
+  .req-row label:first-child { grid-column: 1 / -1; }
+  .chip-editor input { width: 100%; }
+  .jobs-head { flex-wrap: wrap; }
+  .shortlist li { flex-direction: column; align-items: flex-start; }
+  .timeline li, .project { word-break: break-word; }
+}
