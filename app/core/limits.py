@@ -38,6 +38,14 @@ MAX_CURSOR_LEN = 500
 MAX_HIGHLIGHTS = 3  # snippets per result: enough to see why it matched
 FACET_SIZE = 20  # buckets per facet
 
+# --- search suggestions (type-ahead) ---
+# Terms per kind (skills, current titles, locations) kept for completing the search box:
+# Atlas Search's most per facet. The commonest come first, so rare ones are what drops.
+SUGGEST_VOCAB = 1000
+MAX_SUGGESTIONS = 8
+SUGGEST_TTL_S = 600  # how long the terms are reused before being read again
+MIN_SUGGEST_CHARS = 2  # one letter matches too much to be useful
+
 # --- NLP search ---
 QUERY_VECTOR_CACHE = 1024  # recent query embeddings kept in memory (~1.5 KB each)
 DEFAULT_SIMILAR = 5  # similar resumes shown on a resume (user's choice); more on request

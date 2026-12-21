@@ -29,6 +29,7 @@ from app.services.kb_core import core_skills
 from app.services.kb_service import KbService
 from app.services.resume_text import embedding_text
 from app.services.search_service import SearchService
+from app.services.suggest_service import SuggestService, Vocabulary
 from tests.integration.conftest import SEARCH_WAIT_S
 
 EMBEDDER = HashEmbedder(8)
@@ -259,3 +260,20 @@ async def test_similar_never_returns_the_resume_itself(
         str(ada["_id"]), SimilarRequest(filters=SearchFilters(min_years=10))
     )
     assert [h.name for h in narrowed.items] == ["Cy Certified"]
+
+
+async def test_search_box_suggestions_come_from_the_resumes(
+    service: SearchService, db: AsyncDatabase[Document]
+) -> None:
+    repo = MongoSearchRepository(db)
+    vocabulary = await repo.vocabulary()
+    assert {(b.value, b.count) for b in vocabulary["skill"]} >= {("aws", 1), ("kubernetes", 1)}
+    assert [b.value for b in vocabulary["title"]][:1] and "java developer" in {
+        b.value for b in vocabulary["title"]
+    }
+    assert {b.value for b in vocabulary["location"]} == {"austin, tx", "boston, ma"}
+    suggest = SuggestService(repo, MongoSkillRepository(db), Vocabulary())
+    # Skill ids come back as their KB names; titles and places as stored (lower case).
+    assert [s.text for s in await suggest.suggest("kube")] == ["Kubernetes"]
+    assert [s.text for s in await suggest.suggest("senior java dev")] == ["senior java developer"]
+    assert [s.text for s in await suggest.suggest("bost")] == ["boston, ma"]

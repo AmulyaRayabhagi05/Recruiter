@@ -165,6 +165,20 @@ class FacetBucket(BaseModel):
     count: int
 
 
+class SuggestionKind(StrEnum):
+    SKILL = "skill"
+    TITLE = "title"
+    LOCATION = "location"
+
+
+class Suggestion(BaseModel):
+    """A completion of the search box, from terms the resumes actually hold."""
+
+    text: str = Field(description="The whole query with its last words completed")
+    kind: SuggestionKind
+    count: int = Field(description="Resumes with this term")
+
+
 class Facets(BaseModel):
     """Counts over all results (not just this page), for refining the search.
     Company, location and language values come back lower-cased."""

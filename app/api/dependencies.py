@@ -32,6 +32,7 @@ from app.services.kb_service import KbService
 from app.services.posting_service import PostingService
 from app.services.resume_service import ResumeService
 from app.services.search_service import SearchService
+from app.services.suggest_service import SuggestService, Vocabulary
 
 
 def get_database(request: Request) -> AsyncDatabase[Document]:
@@ -120,6 +121,15 @@ def get_search_service(
     resumes: ResumeRepository = Depends(get_resume_repository),
 ) -> SearchService:
     return SearchService(repo, kb, embedder, resumes)
+
+
+def get_suggest_service(
+    request: Request,
+    repo: SearchRepository = Depends(get_search_repository),
+    skills: SkillRepository = Depends(get_skill_repository),
+) -> SuggestService:
+    vocabulary: Vocabulary = request.app.state.vocabulary  # set in app.main.create_app
+    return SuggestService(repo, skills, vocabulary)
 
 
 def get_posting_repository(

@@ -3,7 +3,7 @@ unit tests fake it."""
 
 from typing import Protocol
 
-from app.models.search import Facets, ScoreTest, SearchPlan, SearchRow, TextHits
+from app.models.search import FacetBucket, Facets, ScoreTest, SearchPlan, SearchRow, TextHits
 
 
 class SearchRepository(Protocol):
@@ -32,4 +32,9 @@ class SearchRepository(Protocol):
 
     async def known_place(self, candidates: list[str]) -> str | None:
         """The first candidate that some resume's location contains, if any."""
+        ...
+
+    async def vocabulary(self) -> dict[str, list[FacetBucket]]:
+        """The commonest skill ids, current titles and locations across all resumes,
+        by kind ("skill", "title", "location"), commonest first. Raises UpstreamError."""
         ...
