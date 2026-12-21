@@ -9,8 +9,20 @@ from pathlib import Path
 from fastapi import FastAPI
 from pymongo.errors import PyMongoError
 
-from app.adapters.factory import build_embedder, build_extractor, build_file_store
-from app.api.v1 import health_router, ingest_router, kb_router, resume_router, search_router
+from app.adapters.factory import (
+    build_embedder,
+    build_extractor,
+    build_file_store,
+    build_jd_reader,
+)
+from app.api.v1 import (
+    health_router,
+    ingest_router,
+    kb_router,
+    posting_router,
+    resume_router,
+    search_router,
+)
 from app.api.web_router import build_web_router
 from app.core.config import Settings, get_settings
 from app.core.errors import register_error_handlers
@@ -65,6 +77,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # One embedder for the app: the model loads once (~130 MB), and search and the ingest
     # worker share it and its cache of recent query vectors.
     app.state.embedder = build_embedder(settings)
+    # One LLM client for reading job descriptions (None offline: the rules read them).
+    app.state.jd_reader = build_jd_reader(settings)
     try:
         await ensure_indexes(app.state.db)
         await ensure_search_indexes(app.state.db, settings.embedding_dim)
@@ -99,6 +113,7 @@ def create_app() -> FastAPI:
     app.include_router(kb_router.router, prefix=API_V1_PREFIX)
     app.include_router(search_router.router, prefix=API_V1_PREFIX)
     app.include_router(search_router.similar_router, prefix=API_V1_PREFIX)
+    app.include_router(posting_router.router, prefix=API_V1_PREFIX)
     web = Path(settings.web_dir)
     if (web / "index.html").is_file():
         app.include_router(build_web_router(web))  # last: it catches every other path
