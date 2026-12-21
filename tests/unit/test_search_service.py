@@ -60,6 +60,13 @@ def test_conversational_filler_and_its_typos_are_not_search_terms() -> None:
         "mcp",
     ]
     assert meaningful(words) == ["rag", "mcp"]
+    # Asking for results is not a search term either (the user saw "give" listed as missing).
+    asking = [
+        *("give", "me", "all", "the", "python", "developers", "who"),
+        *("have", "worked", "with", "aws", "before"),
+    ]
+    assert meaningful(asking) == ["python", "developers", "aws"]
+    assert meaningful(["profiler", "providers", "matcher"]) == ["profiler", "providers", "matcher"]
     # Real words that only look like filler stay; so do short words and languages.
     assert meaningful(["experiment", "go", "r", "somone", "lookin"]) == ["experiment", "go", "r"]
 
