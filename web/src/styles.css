@@ -98,6 +98,7 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
 .headline { color: var(--text); }
 .snippet { color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .miss-line { color: var(--amber); }
+.bonus-line { color: var(--green); }
 
 .avatar {
   flex: none; width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center;
@@ -163,3 +164,36 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
   .preview, .side { position: static; max-height: none; }
   .topbar-inner { flex-wrap: wrap; }
 }
+
+/* Navigation */
+.nav { display: flex; gap: 4px; margin-left: auto; }
+.nav a { color: var(--muted); font-weight: 600; padding: 8px 12px; border-bottom: 2px solid transparent; }
+.nav a:hover { color: var(--text); text-decoration: none; }
+.nav a.active { color: var(--text); border-bottom-color: var(--text); }
+
+/* Jobs */
+.jobs-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.jobs-head h1 { margin: 0; font-size: 20px; }
+.job-list li { display: flex; flex-direction: column; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.job-list li:last-child { border-bottom: 0; }
+.job-list strong { color: var(--blue); font-size: 16px; }
+.jd-form { display: flex; flex-direction: column; gap: 8px; margin: 12px 0 4px; }
+.jd-form textarea, .shortlist-box textarea, .requirements input, .chip-editor input {
+  font: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; background: #fff;
+}
+.jd-form textarea { resize: vertical; }
+.jd-form .btn { align-self: flex-start; }
+.requirements { display: grid; gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.req-row { display: grid; grid-template-columns: 3fr 1fr 1fr; gap: 10px; }
+.req-row label { display: flex; flex-direction: column; gap: 4px; }
+.field-name { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
+.chip-editor { display: flex; flex-direction: column; gap: 2px; }
+.chip-editor .chips { margin-top: 2px; align-items: center; }
+.chip-editor input { padding: 3px 10px; border-radius: 999px; width: 170px; }
+.chip.bonus { background: #e6f4ea; border-color: #b7dfc4; color: var(--green); }
+.chip-x { border: 0; background: none; cursor: pointer; color: inherit; font-size: 15px; line-height: 1; padding: 0 0 0 6px; }
+.page-tabs { margin: 8px 0; border-top: 0; padding: 0; }
+.shortlist-box textarea { width: 100%; resize: vertical; }
+.shortlist li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.shortlist li:last-child { border-bottom: 0; }
+.shortlist .note { display: block; color: var(--text); margin-top: 2px; white-space: pre-line; }

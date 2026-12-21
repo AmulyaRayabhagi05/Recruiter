@@ -11,6 +11,7 @@ const PARTS: [keyof MatchScore, string][] = [
   ["keywords", "Keywords"],
   ["certifications", "Certifications"],
   ["requirements", "Other requirements"],
+  ["preferred", "Nice-to-haves"],
 ];
 
 const VIA: Record<MatchVia, string> = {
@@ -40,7 +41,7 @@ export function MatchBreakdown({ match }: { match: MatchScore }) {
         </div>
       </div>
       <ul className="parts">
-        {PARTS.filter(([key]) => match[key] !== null).map(([key, name]) => (
+        {PARTS.filter(([key]) => match[key] != null).map(([key, name]) => (
           <li key={key}>
             <span>{name}</span>
             <span className="bar" aria-hidden="true">
@@ -54,7 +55,7 @@ export function MatchBreakdown({ match }: { match: MatchScore }) {
         <div className="chips">
           {match.matched.map((m) => (
             <span key={m.term + m.via} className={`chip ${m.via === "listed" ? "warn" : "ok"}`}>
-              ✓ {m.term} <small>· {VIA[m.via]}</small>
+              ✓ {m.term} <small>· {m.preferred ? `nice-to-have, ${VIA[m.via]}` : VIA[m.via]}</small>
             </span>
           ))}
         </div>

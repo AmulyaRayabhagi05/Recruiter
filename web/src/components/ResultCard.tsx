@@ -16,6 +16,8 @@ export function ResultCard({
 }) {
   const facts = [hit.location, years(hit.years_experience)].filter(Boolean);
   const snippet = hit.highlights[0];
+  // Nice-to-haves a person has are shown; ones they lack never count as missing.
+  const bonus = (hit.match?.matched ?? []).filter((m) => m.preferred && m.via !== "listed");
   return (
     <li>
       <button className={`result ${selected ? "selected" : ""}`} onClick={onSelect} aria-pressed={selected}>
@@ -39,6 +41,9 @@ export function ResultCard({
                 <span key={s} className="chip">{label(s)}</span>
               ))}
             </span>
+          )}
+          {bonus.length > 0 && (
+            <span className="bonus-line small">Also has: {bonus.map((m) => m.term).join(", ")}</span>
           )}
           {hit.match && hit.match.missing.length > 0 && (
             <span className="miss-line small">Missing: {hit.match.missing.join(", ")}</span>
