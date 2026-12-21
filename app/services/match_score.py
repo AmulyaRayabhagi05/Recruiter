@@ -87,6 +87,8 @@ class Asked:
     words: list[str] = field(default_factory=list)  # other words: keywords and title words
     title_words: list[str] = field(default_factory=list)  # judged in titles only ("senior")
     titles: list[str] = field(default_factory=list)  # exact title filters, lower-case
+    # Categories naming the role ("data" in "data scientist"): judged in titles only.
+    title_categories: list[str] = field(default_factory=list)
     min_years: float | None = None  # a filter: every result is in range
     max_years: float | None = None
     years_band: tuple[float, float | None] | None = None  # scored only: "senior" is 5+ years
@@ -103,7 +105,7 @@ class Asked:
         return [
             *((TestKind.TEXT, w) for w in [*self.words, *self.title_words]),
             *((TestKind.EXACT_TITLE, t) for t in self.titles),
-            *((TestKind.HAS, c) for c in self.categories),
+            *((TestKind.HAS, c) for c in [*self.categories, *self.title_categories]),
         ]
 
     def asks_years(self) -> bool:

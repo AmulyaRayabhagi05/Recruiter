@@ -80,6 +80,10 @@ class Settings(BaseSettings):
 
     worker_enabled: bool = True
 
+    # The built UI (Phase 9). Served at / when the folder holds index.html; the API runs
+    # without it (tests, or before `npm run build`).
+    web_dir: str = "web/dist"
+
     @model_validator(mode="after")
     def _outside_services_fully_configured(self) -> Self:
         missing = []

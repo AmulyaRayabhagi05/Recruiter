@@ -13,3 +13,6 @@ coverage.json
 tests
 docs
 scripts
+web/node_modules
+web/dist
+web/coverage

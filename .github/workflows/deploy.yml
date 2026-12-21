@@ -39,6 +39,8 @@ jobs:
           set -euo pipefail
           out=$(mktemp -d)
           cp -r Dockerfile .dockerignore pyproject.toml app "$out"/
+          # The UI's sources (the Space builds them in the Dockerfile's Node stage).
+          git ls-files -z web | xargs -0 cp --parents -t "$out"
           # HF reads Space settings from README front matter.
           printf -- '---\ntitle: Recruiter\nsdk: docker\napp_port: 7860\n---\nDeployed from %s@%s\n' \
             "$GITHUB_REPOSITORY" "$GITHUB_SHA" > "$out/README.md"

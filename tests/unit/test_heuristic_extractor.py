@@ -51,3 +51,12 @@ def test_unparseable_lines_are_skipped_not_guessed() -> None:
     assert parse_jobs("did many things\nDev, X, 2020 - 2021") == parse_jobs("Dev, X, 2020 - 2021")
     assert parse_certifications("CKA")[0].year is None
     assert years_of_experience([]) is None
+
+
+def test_bullets_under_a_job_belong_to_it() -> None:
+    text = "\n".join(
+        ["- before any job", "Dev, X, 2020 - 2021", "- Built the API", "• Cut costs 20%"]
+        + ["QA, Y, 2018 - 2020", "* Wrote tests"]
+    )
+    jobs = parse_jobs(text)
+    assert [j.bullets for j in jobs] == [["Built the API", "Cut costs 20%"], ["Wrote tests"]]

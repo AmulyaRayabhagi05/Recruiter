@@ -14,7 +14,14 @@ from app.models.search import (
 )
 from app.services.kb_core import core_skills
 from app.services.kb_service import KbService
-from app.services.search_service import SearchService, exact, meaningful, query_plan
+from app.services.search_service import (
+    SearchService,
+    exact,
+    meaningful,
+    query_concepts,
+    query_plan,
+    role_categories,
+)
 from tests.fakes.fake_resume_repository import FakeResumeRepository, new_resume
 from tests.fakes.fake_search_repository import FakeSearchRepository, highlight, row
 from tests.fakes.fake_skill_repository import FakeKbCandidateRepository, FakeSkillRepository
@@ -34,6 +41,25 @@ def service(repo: FakeSearchRepository) -> SearchService:
 def test_helpers() -> None:
     assert exact([" Acme Corp "]) == ["acme corp"]
     assert meaningful(["python", "and", "with", "fintech"]) == ["python", "fintech"]
+
+
+def test_conversational_filler_and_its_typos_are_not_search_terms() -> None:
+    # The user's query from the UI: only the real terms may count (and show as missing).
+    words = [
+        "i",
+        "want",
+        "someone",
+        "experinece",
+        "maybe",
+        "looking",
+        "people",
+        "worked",
+        "rag",
+        "mcp",
+    ]
+    assert meaningful(words) == ["rag", "mcp"]
+    # Real words that only look like filler stay; so do short words and languages.
+    assert meaningful(["experiment", "go", "r", "somone", "lookin"]) == ["experiment", "go", "r"]
 
 
 async def test_query_is_read_through_the_kb(
@@ -354,3 +380,15 @@ async def test_similar_to_a_missing_resume_is_not_found() -> None:
         await _service(FakeSearchRepository(), FakeResumeRepository()).similar(
             "f" * 24, SimilarRequest()
         )
+
+
+def test_a_category_naming_the_role_is_judged_in_titles_not_skills() -> None:
+    core = core_skills()
+    data, security, python = core["data"], core["security"], core["python"]
+    # "data scientist": data names the role; "data and python": data is a skill area.
+    assert role_categories([data], "senior data scientist") == ["data"]
+    assert role_categories([security], "Security Engineer in Austin") == ["security"]
+    assert role_categories([data, python], "data and python") == []
+    assert role_categories([python], "python developer") == []  # skills, not categories
+    concepts = query_concepts([data, python], ["data"])
+    assert [c.skill for c in concepts] == ["python"]

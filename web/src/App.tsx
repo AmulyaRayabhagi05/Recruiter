@@ -1,0 +1,78 @@
+import { type FormEvent, useState } from "react";
+import { Link, Route, Routes, useNavigate, useSearchParams } from "react-router-dom";
+import { ResumePage } from "./pages/ResumePage";
+import { SearchPage } from "./pages/SearchPage";
+
+const MODES = [
+  { value: "nlp", name: "Natural language" },
+  { value: "keyword", name: "Keywords" },
+  { value: "id", name: "Resume ID" },
+];
+
+const PLACEHOLDER: Record<string, string> = {
+  nlp: "e.g. senior python engineer in Austin, 5+ years",
+  keyword: "e.g. python aws kubernetes",
+  id: "Resume ID or your reference",
+};
+
+function SearchBox() {
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
+  const [q, setQ] = useState(params.get("q") ?? "");
+  const [mode, setMode] = useState(params.get("mode") ?? "nlp");
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!q.trim()) return;
+    // A new search starts without the previous one's filters.
+    navigate(`/?${new URLSearchParams({ q: q.trim(), mode })}`);
+  }
+
+  return (
+    <form className="search-box" role="search" onSubmit={submit}>
+      <select aria-label="Search mode" value={mode} onChange={(e) => setMode(e.target.value)}>
+        {MODES.map((m) => (
+          <option key={m.value} value={m.value}>
+            {m.name}
+          </option>
+        ))}
+      </select>
+      <input
+        aria-label="Search resumes"
+        type="search"
+        value={q}
+        maxLength={200}
+        placeholder={PLACEHOLDER[mode]}
+        onChange={(e) => setQ(e.target.value)}
+      />
+      <button className="btn primary" type="submit">
+        Search
+      </button>
+    </form>
+  );
+}
+
+export function App() {
+  const [params] = useSearchParams();
+  return (
+    <>
+      <header className="topbar">
+        <div className="topbar-inner">
+          <Link to="/" className="logo" aria-label="Recruiter home">
+            <span>R</span>
+            Recruiter
+          </Link>
+          {/* Keyed by the URL's search so Back/Forward and example links refill the box. */}
+          <SearchBox key={params.toString()} />
+        </div>
+      </header>
+      <main className="page">
+        <Routes>
+          <Route path="/" element={<SearchPage />} />
+          <Route path="/resumes/:id" element={<ResumePage />} />
+          <Route path="*" element={<p className="card">Page not found. <Link to="/">Back to search</Link></p>} />
+        </Routes>
+      </main>
+    </>
+  );
+}

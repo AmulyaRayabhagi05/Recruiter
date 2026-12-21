@@ -82,6 +82,10 @@ LABELS = [
     Label("data engineer with spark", used=("spark",), title=("data engineer",)),
     Label("sql data engineer in chicago", used=("sql",), title=("data engineer",), place="chicago"),
     Label("data scientist python", used=("python",), title=("data scientist",)),
+    # Role names alone (added 2026-12-20): "data scientist" once ranked data engineers first.
+    Label("data scientist", title=("data scientist",)),
+    Label("senior data scientist", title=("data scientist",), min_years=5),
+    Label("security engineer", title=("security engineer",)),
     Label("machine learning data scientist", used=("ml",), title=("data scientist",)),
     Label("frontend developer react", used=("react",), title=("frontend",)),
     Label("junior frontend developer", title=("frontend",), max_years=2),

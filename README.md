@@ -127,11 +127,12 @@ curl -X POST http://localhost:8000/api/v1/resumes/<id>/similar
 
 ## How to run
 
-**Requirements:** Docker Desktop. For development without Docker: Python 3.12.
+**Requirements:** Docker Desktop. For development without Docker: Python 3.12 and Node 22.
 
 ### With Docker (API + local Atlas, no cloud account needed)
 ```bash
 docker compose up --build
+# Recruiter UI: http://localhost:8000/
 # API docs:  http://localhost:8000/docs
 # Health:    http://localhost:8000/api/v1/health
 ```
@@ -145,6 +146,18 @@ pip install -e ".[dev]"
 cp .env.example .env               # fill in MONGODB_URI
 uvicorn app.main:app --reload      # http://localhost:8000/docs
 ```
+
+### The recruiter UI (`web/`, React + Vite)
+```bash
+cd web
+npm ci
+npm run dev        # http://localhost:5173, calls the API on :8000 through a proxy
+npm run build      # web/dist, which the API then serves at http://localhost:8000/
+npm run coverage   # tests (also part of python -m scripts.check)
+```
+Two pages: **Search** (natural language, keywords or resume ID; filter pills; results with
+match % beside a preview of the selected resume) and **Resume** (`/resumes/<id>`: the full
+profile, match breakdown and the 5 most similar candidates). Choices: decision 009.
 
 ### Load the resume set (main way resumes get in)
 The resumes are a preloaded set: a folder of PDFs. Each file name becomes the resume's unique id

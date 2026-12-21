@@ -24,6 +24,13 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -e ".[dev]"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
       - name: Start local Atlas (integration tests need it)
         run: |
           docker run -d --name mongo -p 27017:27017 mongodb/mongodb-atlas-local:8.0
@@ -42,5 +49,9 @@ jobs:
       - run: docker build -t recruiter:ci .
       - run: |
           docker run -d --name api -p 7860:7860 -e APP_ENV=mock recruiter:ci
-          for i in $(seq 1 20); do curl -fs localhost:7860/api/v1/health && exit 0; sleep 1; done
+          for i in $(seq 1 20); do
+            # The API answers, and the UI is served from the same image.
+            curl -fs localhost:7860/api/v1/health && curl -fs localhost:7860/ | grep -q 'id="root"' && exit 0
+            sleep 1
+          done
           docker logs api; exit 1

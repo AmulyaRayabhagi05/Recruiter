@@ -22,6 +22,9 @@ def _mock_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setenv("EXTRACTOR", "heuristic")
     monkeypatch.setenv("EMBEDDER", "hash")
     monkeypatch.setenv("FILE_STORE", "local")
+    # No UI: a local `npm run build` would add its catch-all route and shadow routes the
+    # tests add. test_web_router.py points WEB_DIR at a build of its own.
+    monkeypatch.setenv("WEB_DIR", "no-web-build")
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()

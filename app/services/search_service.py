@@ -15,6 +15,7 @@ import asyncio
 import logging
 import time
 from dataclasses import dataclass, replace
+from difflib import SequenceMatcher
 
 from app.core.errors import InputValidationError, NotFoundError
 from app.core.limits import MAX_HIGHLIGHTS, MAX_SIMILAR_SKILLS, SEMANTIC_POOL
@@ -40,7 +41,7 @@ from app.models.search import (
 )
 from app.models.skill import Skill, SkillKind
 from app.services.kb_graph import ngram_keys, term_key
-from app.services.kb_service import KbService
+from app.services.kb_service import KbService, skill_terms
 from app.services.match_score import (
     QUERY_SCALE,
     RESUME_SCALE,
@@ -65,12 +66,30 @@ from app.services.query_phrases import (
 logger = logging.getLogger(__name__)
 
 # Words that carry no meaning in a resume search. Without this, "python and aws" would
-# match every resume containing "and" (the text clause matches any word).
+# match every resume containing "and" (the text clause matches any word), and a
+# conversational query ("i want someone who worked with rag") would list "i, want,
+# someone, worked" as missing. Never a skill word: "go", "r" and "c" are languages.
 STOPWORDS = frozenset(
     {"a", "an", "and", "or", "the", "of", "in", "on", "at", "for", "to", "with", "by"}
-    | {"from", "as", "is", "are", "be", "who", "has", "have"}
+    | {"from", "as", "is", "are", "be", "who", "has", "have", "had", "was", "were", "been"}
     | {"experience", "experienced", "year", "years", "yrs"}
+    # the recruiter talking: "i'm looking for someone who ..."
+    | {"i", "im", "me", "my", "we", "our", "us", "you", "your", "they", "their", "them"}
+    | {"want", "wants", "need", "needs", "looking", "look", "find", "search", "hire"}
+    | {"hiring", "someone", "somebody", "anyone", "person", "people", "candidate"}
+    | {"candidates", "applicant", "applicants"}
+    | {"maybe", "please", "like", "would", "could", "should", "can", "will", "also"}
+    | {"really", "very", "ideally", "preferably", "prefer", "preferred", "some", "any"}
+    | {"that", "this", "these", "those", "it", "its", "which", "whose", "whom", "but"}
+    | {"if", "so", "do", "does", "did", "not", "just", "more", "than", "about", "into"}
+    | {"good", "great", "strong", "solid", "plus", "etc", "knows", "know", "knowledge"}
+    | {"worked", "working", "work", "works", "skilled", "skills", "skill", "background"}
+    | {"familiar", "familiarity", "using", "use", "used", "role", "position", "job"}
 )
+# Long filler words, for catching their typos ("experinece", "somone"). 0.85 keeps real
+# words that merely look alike ("experiment" scores 0.80 against "experience").
+_LONG_STOPWORDS = tuple(w for w in STOPWORDS if len(w) >= 6)
+TYPO_RATIO = 0.85
 
 CARD_FIELDS = set(SearchHit.model_fields) - {"match", "highlights"}
 # Engine score vs the explained total: they come from the same clauses, so a gap means a
@@ -91,8 +110,17 @@ def exact(values: list[str]) -> list[str]:
     return [v.strip().lower() for v in values]
 
 
+def is_filler(word: str) -> bool:
+    """A stopword, or a typo of a long one."""
+    if word in STOPWORDS:
+        return True
+    return len(word) >= 5 and any(
+        SequenceMatcher(None, word, w).ratio() >= TYPO_RATIO for w in _LONG_STOPWORDS
+    )
+
+
 def meaningful(words: list[str]) -> list[str]:
-    return [w for w in words if w not in STOPWORDS]
+    return [w for w in words if not is_filler(w)]
 
 
 def card(row: SearchRow, match: MatchScore | None) -> SearchHit:
@@ -138,19 +166,51 @@ def filter_concepts(plan: SearchPlan, known: dict[str, Skill]) -> list[Concept]:
     return skills + categories
 
 
-def query_concepts(skills: list[Skill]) -> list[Concept]:
+# Words that name a job: a category right before one describes the role, not a skill.
+ROLE_NOUNS = frozenset(
+    {"engineer", "engineers", "scientist", "scientists", "analyst", "analysts", "developer"}
+    | {"developers", "architect", "architects", "manager", "managers", "administrator"}
+    | {"admin", "specialist", "specialists", "consultant", "designer", "designers"}
+)
+
+
+def role_categories(skills: list[Skill], text: str | None) -> list[str]:
+    """Categories the query uses to name a role: "data" in "data scientist", "security"
+    in "security engineer". They are judged against job titles, not as skills: otherwise
+    "data scientist" ranked data engineers first, since they fit the data category best
+    (40 of the 100 points), and no data scientist reached the top 10."""
+    padded = f" {term_key(text or '')} "
+    return [
+        s.id
+        for s in skills
+        if s.kind is SkillKind.CATEGORY
+        and any(f" {t} {noun} " in padded for t in skill_terms(s) for noun in ROLE_NOUNS)
+    ]
+
+
+def query_concepts(skills: list[Skill], roles: list[str]) -> list[Concept]:
     # A category named in the query ("data", "security") is judged by fit, like a
-    # category filter, but it scores instead of filtering.
-    return [Concept(s.name, s.id, category=s.kind is SkillKind.CATEGORY) for s in skills]
+    # category filter, but it scores instead of filtering. One naming the role is a
+    # title item instead (see role_categories).
+    return [
+        Concept(s.name, s.id, category=s.kind is SkillKind.CATEGORY)
+        for s in skills
+        if s.id not in roles
+    ]
 
 
 def asked_of(
-    plan: SearchPlan, f: SearchFilters, concepts: list[Concept], words: list[str]
+    plan: SearchPlan,
+    f: SearchFilters,
+    concepts: list[Concept],
+    words: list[str],
+    roles: list[str] | None = None,
 ) -> Asked:
     return Asked(
         concepts=concepts,
         words=words,
         titles=plan.titles,
+        title_categories=roles or [],
         min_years=f.min_years,
         max_years=f.max_years,
         certifications=bool(f.certifications),
@@ -280,7 +340,9 @@ class SearchService:
         f = request.filters
         known = await self._kb.lookup([*f.skills, *f.categories, *f.certifications])
         plan = query_plan(request.q, f, request.sort, skills, known)
-        asked = asked_of(plan, f, query_concepts(skills) + filter_concepts(plan, known), words)
+        roles = role_categories(skills, request.q)
+        concepts = query_concepts(skills, roles) + filter_concepts(plan, known)
+        asked = asked_of(plan, f, concepts, words, roles)
         page = await self._results(plan, asked, _paging(request), request.sort)
         _log("search.keyword", started, page, skills=len(skills), words=len(words))
         understood = QueryUnderstanding(skills=[s.id for s in skills], words=words)
@@ -302,7 +364,9 @@ class SearchService:
             update={"places": [place] if place else []}
         )
         closeness = await self._closeness(meaning_text(phrases, skills, words), plan)
-        asked = asked_of(plan, f, query_concepts(skills) + filter_concepts(plan, known), words)
+        roles = role_categories(skills, text)
+        concepts = query_concepts(skills, roles) + filter_concepts(plan, known)
+        asked = asked_of(plan, f, concepts, words, roles)
         asked = replace(
             asked,
             title_words=phrases.title_words,
