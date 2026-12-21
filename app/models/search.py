@@ -112,6 +112,7 @@ class MatchedTerm(BaseModel):
     term: str
     via: MatchVia
     skill: str | None = Field(None, description="KB skill id, when the term is a known skill")
+    preferred: bool = Field(False, description="A nice-to-have of a job description")
 
 
 Part = Annotated[int | None, Field(ge=0, le=100)]
@@ -132,6 +133,7 @@ class MatchScore(BaseModel):
     certifications: Part = None
     requirements: Part = Field(None, description="Company, location, language filters met")
     meaning: Part = Field(None, description="How close the resume is in meaning (NLP, similar)")
+    preferred: Part = Field(None, description="Nice-to-have skills of a job description met")
     matched: list[MatchedTerm] = []
     missing: list[str] = []
 

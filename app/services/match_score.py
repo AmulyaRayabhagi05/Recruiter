@@ -10,6 +10,7 @@ Like an ATS scanning a resume against what was asked, each result is scored in p
 | keywords | 10 | every other asked word appears |
 | certifications | 5 | an asked certification is held |
 | requirements | 5 | company / location / language filters are met |
+| preferred | 10 | every nice-to-have skill of a job description is used at work |
 
 Only the parts a search asks about count; their weights are scaled back to 100. The user's
 rule (2026-12-19): **a skill counts only when the work shows it**. A skill that is only
@@ -49,6 +50,9 @@ WEIGHTS = {
     "keywords": 10,
     "certifications": 5,
     "requirements": 5,
+    # Nice-to-haves of a job description (Phase 10, the user's rule): a bonus worth a quarter
+    # of required skills, and never reported as missing.
+    "preferred": 10,
 }
 CREDIT = {
     MatchVia.SKILL: 1.0,
@@ -84,6 +88,7 @@ class Asked:
     """Everything a search (or later a job description) asks of a resume."""
 
     concepts: list[Concept] = field(default_factory=list)
+    preferred: list[Concept] = field(default_factory=list)  # nice-to-haves: bonus only
     words: list[str] = field(default_factory=list)  # other words: keywords and title words
     title_words: list[str] = field(default_factory=list)  # judged in titles only ("senior")
     titles: list[str] = field(default_factory=list)  # exact title filters, lower-case
@@ -120,6 +125,7 @@ class Asked:
             "certifications": self.certifications,
             "requirements": self.requirements,
             "meaning": self.closeness is not None,
+            "preferred": bool(self.preferred),
         }
         return [part for part, yes in asks.items() if yes]
 
@@ -127,8 +133,22 @@ class Asked:
         return bool(self.parts())
 
     def items(self) -> list[tuple[str, str | None]]:
-        """(display term, KB id) of the items clauses credit: concepts, then words."""
-        return [(c.term, c.skill) for c in self.concepts] + [(w, None) for w in self.words]
+        """(display term, KB id) of the items clauses credit: concepts, words, preferred."""
+        return (
+            [(c.term, c.skill) for c in self.concepts]
+            + [(w, None) for w in self.words]
+            + [(c.term, c.skill) for c in self.preferred]
+        )
+
+    def concept_at(self, item: int) -> Concept | None:
+        """The skill concept behind item `item`, if it is one (words are not)."""
+        if item < len(self.concepts):
+            return self.concepts[item]
+        first_preferred = len(self.concepts) + len(self.words)
+        return self.preferred[item - first_preferred] if item >= first_preferred else None
+
+    def is_preferred(self, item: int) -> bool:
+        return item >= len(self.concepts) + len(self.words)
 
 
 def has(field_name: str, value: str) -> ScoreTest:
@@ -194,19 +214,17 @@ def _clause(
     return ScoreClause(part=part, item=item, via=via, points=points, must=[must], must_not=unless)
 
 
-def concept_clauses(c: Concept, item: int, share: float) -> list[ScoreClause]:
+def concept_clauses(c: Concept, item: int, share: float, part: str = "skills") -> list[ScoreClause]:
     """Each way to meet an asked skill, excluding the better ways, so it scores once."""
     clauses: list[ScoreClause] = []
     better: list[ScoreTest] = []
     for via, credit, test in skill_ways(c):
-        clauses.append(
-            _clause("skills", item, via, share * credit, test, [] if c.category else better)
-        )
+        clauses.append(_clause(part, item, via, share * credit, test, [] if c.category else better))
         better = [*better, test]
     if not c.category:  # the words appear, but not as a used, implied or certified skill
         unless = [*better, *listed_tests(c)]
         points = share * CREDIT[MatchVia.TEXT]
-        clauses.append(_clause("skills", item, MatchVia.TEXT, points, text(c.term), unless))
+        clauses.append(_clause(part, item, MatchVia.TEXT, points, text(c.term), unless))
     return clauses
 
 
@@ -302,6 +320,9 @@ def score_clauses(asked: Asked) -> list[ScoreClause]:
     for i, w in enumerate(asked.words, start=len(asked.concepts)):
         each = share("keywords", len(asked.words))
         clauses.append(_clause("keywords", i, MatchVia.TEXT, each, text(w), []))
+    first = len(asked.concepts) + len(asked.words)
+    for i, c in enumerate(asked.preferred, start=first):
+        clauses += concept_clauses(c, i, share("preferred", len(asked.preferred)), "preferred")
     items = asked.title_items()
     for kind, value in items:
         clauses += title_clauses(kind, value, share("title", len(items)))
@@ -403,11 +424,13 @@ def _terms(
     missing: list[str] = []
     for i, (term, skill) in enumerate(asked.items()):
         found = via.get(i)
-        if found is None and i < len(asked.concepts):
-            listed = any(holds(t, row, text_hits) for t in listed_tests(asked.concepts[i]))
+        concept = asked.concept_at(i)
+        if found is None and concept is not None:
+            listed = any(holds(t, row, text_hits) for t in listed_tests(concept))
             found = MatchVia.LISTED if listed else None
-        if found is None:
+        preferred = asked.is_preferred(i)
+        if found is not None:
+            matched.append(MatchedTerm(term=term, via=found, skill=skill, preferred=preferred))
+        elif not preferred:  # a nice-to-have someone lacks is never "missing"
             missing.append(term)
-        else:
-            matched.append(MatchedTerm(term=term, via=found, skill=skill))
     return matched, missing

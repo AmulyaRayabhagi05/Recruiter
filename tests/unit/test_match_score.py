@@ -111,7 +111,8 @@ def test_filters_add_a_constant_and_nothing_asked_has_no_score() -> None:
     assert match and (match.total, match.experience, match.certifications) == (100, 100, 100)
     assert match.skills is None and match.coverage == 100
     assert score_clauses(Asked()) == [] and explain(Asked(), [], row(1), set()) is None
-    assert sum(WEIGHTS.values()) == 100
+    # a search's parts make 100; job descriptions add nice-to-haves, scaled back like the rest
+    assert sum(WEIGHTS.values()) - WEIGHTS["preferred"] == 100
 
 
 def test_text_tests_are_listed_once() -> None:
@@ -181,3 +182,16 @@ def test_closeness_scale_and_the_pool_edge() -> None:
     assert full == {"a": 1.0, "b": 0.0}
     assert closeness_of([("a", 0.99), ("b", 0.95)], scale, pool=2) == {}  # nothing to tell apart
     assert closeness_of([], QUERY_SCALE, pool=5) == {}
+
+
+def test_nice_to_haves_are_a_smaller_bonus_and_never_missing() -> None:
+    kafka = Concept("Kafka", "kafka")
+    asked = Asked(concepts=[AWS], words=["fintech"], preferred=[kafka])
+    both = score(asked, evidenced_skills=["aws", "kafka"], skills=["aws", "kafka"])
+    assert both and both.preferred == 100 and both.missing == ["fintech"]
+    assert [(t.term, t.preferred) for t in both.matched] == [("AWS", False), ("Kafka", True)]
+    required_only = score(asked, evidenced_skills=["aws"], skills=["aws"])
+    assert required_only and required_only.preferred == 0
+    assert required_only.missing == ["fintech"]  # Kafka is not missing
+    # Of skills 40, title 20 (the word), keywords 10 and nice-to-haves 10: a quarter of skills.
+    assert (required_only.total, both.total) == (50, round(100 * 50 / 80))
