@@ -70,9 +70,14 @@ export function SearchPage() {
   const { first, items, pager, pageError } = usePaged(key, (after) =>
     asked && mode === "id" ? getResume(q).then(pageOf) : search(searchMode, { ...request, cursor: after }),
   );
+  // Keyword results all hold what was typed (a company, a word, a place), so a % would
+  // read 100% for nearly everyone. It stays when a skill was asked: then it tells who used
+  // it at work from who only lists it (the user's choice).
+  const scored = mode !== "keyword" || !asked || (first.data?.understood.skills.length ?? 0) > 0;
+  const shown = scored ? items : items.map((h) => ({ ...h, match: null }));
   const [picked, setPicked] = useState<string | null>(null);
   // The side panel opens on a click; an ID search opens its one resume straight away.
-  const selected = items.find((h) => h.id === picked) ?? (mode === "id" && asked ? items[0] : undefined);
+  const selected = shown.find((h) => h.id === picked) ?? (mode === "id" && asked ? shown[0] : undefined);
 
   function update(change: (p: URLSearchParams) => void) {
     const next = new URLSearchParams(params);
@@ -97,6 +102,7 @@ export function SearchPage() {
             })
           }
           onSet={(k, v) => update((p) => (v ? p.set(k, v) : p.delete(k)))}
+          scored={scored}
         />
       )}
       <ResultList
@@ -115,7 +121,7 @@ export function SearchPage() {
         }
         error={first.error ?? pageError}
         loaded={first.data !== null}
-        items={items}
+        items={shown}
         pager={pager}
         selected={selected}
         onSelect={setPicked}

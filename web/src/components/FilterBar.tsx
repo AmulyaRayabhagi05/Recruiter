@@ -34,8 +34,11 @@ export function FilterBar({
   onAdd,
   onRemove,
   onSet,
+  scored = true,
 }: {
   filters: Filters;
+  /** Whether results carry a match %: without one, "Minimum match" has nothing to filter. */
+  scored?: boolean;
   facets: Facets | null;
   onAdd: (key: FilterKey, value: string) => void;
   onRemove: (key: FilterKey, value: string) => void;
@@ -103,19 +106,21 @@ export function FilterBar({
             </option>
           ))}
         </select>
-        <select
-          aria-label="Minimum match"
-          className={`pill ${filters.min_match ? "on" : ""}`}
-          value={filters.min_match}
-          onChange={(e) => onSet("min_match", e.target.value)}
-        >
-          <option value="">Any match</option>
-          {[50, 60, 70, 80, 90].map((n) => (
-            <option key={n} value={n}>
-              {n}%+ match
-            </option>
-          ))}
-        </select>
+        {scored && (
+          <select
+            aria-label="Minimum match"
+            className={`pill ${filters.min_match ? "on" : ""}`}
+            value={filters.min_match}
+            onChange={(e) => onSet("min_match", e.target.value)}
+          >
+            <option value="">Any match</option>
+            {[50, 60, 70, 80, 90].map((n) => (
+              <option key={n} value={n}>
+                {n}%+ match
+              </option>
+            ))}
+          </select>
+        )}
       </div>
       {active.length > 0 && (
         <div className="active-filters" aria-label="Active filters">

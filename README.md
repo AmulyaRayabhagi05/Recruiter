@@ -2,7 +2,7 @@
 
 Search about 11k PDF resumes three ways (pick one beside the search box). While you type, the box suggests completions from the skills, job titles and places the resumes actually hold:
 
-- **Keyword**: exact company / title / skill matches, fuzzy text, synonyms, and category browsing with counts. A place typed anywhere ("python austin tx", "remote kubernetes") filters by location, like the Location filter.
+- **Keyword**: exact company / title / skill matches, fuzzy text, synonyms, and category browsing with counts. A place typed anywhere ("python austin tx", "remote kubernetes") filters by location, like the Location filter. Keyword results show a match % only when a skill was searched (used at work vs only listed); for a company, word or place everyone listed has it, so there is no %.
 - **NLP / intent**: plain language. "senior python engineer in Austin, 5+ years, AWS certified" turns the years, place and certificate into filters; "senior" and the query's meaning (bge-small embeddings) add to the score. A search for **cloud** also finds a resume that only says **AWS**.
 - **ID**: open a resume by ID, or find resumes **similar** to it.
 

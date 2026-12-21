@@ -170,6 +170,24 @@ describe("search page", () => {
     expect(calls.some((c) => (c.body as { cursor?: string } | undefined)?.cursor === "c2")).toBe(true);
   });
 
+  it("hides the match % for a keyword search without a skill", async () => {
+    const plain = { skills: [], words: ["acme"], min_years: null, max_years: null, locations: [], certifications: [], seniority: null, meaning: false };
+    renderAt("/?q=acme&mode=keyword", { ...SEARCH, "POST /search/keyword": { body: page([hit(ID_A, "Ada Lovelace")], { understood: plain }) } });
+    await screen.findByText("1 result");
+    expect(screen.queryByTitle("Match %")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Minimum match")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Ada Lovelace/ }));
+    expect(await screen.findByRole("heading", { name: "Ada Lovelace" })).toBeInTheDocument();
+    expect(screen.queryByText(/of what you asked for was found/)).not.toBeInTheDocument();
+  });
+
+  it("keeps the match % for a keyword search with a skill", async () => {
+    renderAt("/?q=python&mode=keyword", SEARCH); // understood.skills = ["python"]
+    await screen.findByText("1 result");
+    expect(screen.getByTitle("Match %")).toHaveTextContent("71%");
+    expect(screen.getByLabelText("Minimum match")).toBeInTheDocument();
+  });
+
   it("shows no page numbers for a single page", async () => {
     renderAt("/?q=python", SEARCH);
     await screen.findByText("2 results");
