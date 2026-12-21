@@ -300,6 +300,35 @@ async def test_nlp_in_a_word_that_is_no_place_stays_a_word() -> None:
     assert repo.plans[0].places == []
 
 
+async def test_keyword_reads_a_place_with_no_in_as_the_location_filter() -> None:
+    repo = FakeSearchRepository([row(1)], places={"austin tx", "austin", "new york"})
+    page = await _service(repo, FakeResumeRepository()).keyword(
+        SearchRequest(q="python developer Austin, TX")
+    )
+    u = page.understood
+    assert (u.skills, u.words, u.locations) == (["python"], ["developer"], ["austin tx"])
+    plan = repo.plans[0]
+    # The place filters; it is no longer a word the resume text must hold.
+    assert plan.places == ["austin tx"] and plan.text == "python developer"
+    page = await _service(repo, FakeResumeRepository()).keyword(SearchRequest(q="new york"))
+    assert page.understood.locations == ["new york"] and repo.plans[-1].text is None
+
+
+async def test_keyword_words_that_are_no_place_stay_words() -> None:
+    repo = FakeSearchRepository([row(1)], places={"new", "co"})
+    service = _service(repo, FakeResumeRepository())
+    # "new" and "co" alone are ordinary words, even though "New York" and "CO" are places.
+    page = await service.keyword(SearchRequest(q="new grad co founder"))
+    assert page.understood.locations == [] and page.understood.words == [
+        "new",
+        "grad",
+        "co",
+        "founder",
+    ]
+    page = await service.keyword(SearchRequest(q="fintech"))
+    assert page.understood.locations == [] and repo.plans[-1].text == "fintech"
+
+
 async def test_nlp_explicit_years_win_and_unknown_certs_are_words() -> None:
     repo = FakeSearchRepository([row(1)])
     request = SearchRequest(q="cissp certified 2+ years", filters=SearchFilters(max_years=8))

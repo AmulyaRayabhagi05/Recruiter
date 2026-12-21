@@ -111,6 +111,40 @@ def place_candidates(text: str, markers: re.Pattern[str] = _PLACE_MARKER) -> lis
     return list(dict.fromkeys(candidates))
 
 
+# Parts of place names that are ordinary words on their own: alone they are never read as a
+# place ("new grad" is not New York, "co-founder" not Colorado); with a neighbour they are.
+NOT_PLACES_ALONE = frozenset(
+    {"new", "san", "los", "las", "el", "la", "st", "saint", "fort", "port", "mount", "city"}
+    | {"north", "south", "east", "west", "lake", "park", "beach", "springs", "falls"}
+    | {"co", "me", "hi", "ok", "oh", "or", "in", "de", "ma", "pa", "al", "id"}
+)
+
+
+def place_runs(words: list[str]) -> list[str]:
+    """Runs of words that might be a place, for a query with no "in" before it."""
+    return [r for r in word_runs(words) if " " in r or r not in NOT_PLACES_ALONE]
+
+
+def word_runs(words: list[str], longest: int = MAX_PLACE_WORDS) -> list[str]:
+    """Every run of 1..`longest` neighbouring words, longest first, then in order:
+    ["python", "austin", "tx"] -> ["python austin tx", "python austin", "austin tx", ...]."""
+    runs = (
+        " ".join(words[i : i + n])
+        for n in range(min(longest, len(words)), 0, -1)
+        for i in range(len(words) - n + 1)
+    )
+    return list(dict.fromkeys(runs))
+
+
+def without_words(text: str, phrase: str) -> str:
+    """`text` without the first run of `phrase`'s words, or else without each of them."""
+    tokens, gone = text.split(), phrase.split()
+    for i in range(len(tokens) - len(gone) + 1):
+        if tokens[i : i + len(gone)] == gone:
+            return " ".join(tokens[:i] + tokens[i + len(gone) :])
+    return " ".join(t for t in tokens if t not in gone)
+
+
 def without_place(text: str, place: str) -> str:
     pattern = rf"\b(?:based in|located in|in|near)\s+{re.escape(place)}\b"
     return _tidy(re.sub(pattern, " ", text, count=1))
