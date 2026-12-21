@@ -61,9 +61,11 @@ from app.services.query_phrases import (
     cert_spans,
     cert_subject,
     place_candidates,
+    place_runs,
     read_phrases,
     without_cert_markers,
     without_place,
+    without_words,
 )
 
 logger = logging.getLogger(__name__)
@@ -400,16 +402,20 @@ class SearchService:
         UpstreamError if search is down."""
         started = time.perf_counter()
         skills, words = await self._kb.read_query(request.q) if request.q else ([], [])
-        words = meaningful(words)
+        text, words, place = await self._bare_place(request.q or "", meaningful(words))
         f = request.filters
         known = await self._kb.lookup([*f.skills, *f.categories, *f.certifications])
-        plan = query_plan(request.q, f, request.sort, skills, known)
-        roles = role_categories(skills, request.q)
+        plan = query_plan(text, f, request.sort, skills, known).model_copy(
+            update={"places": [place] if place else []}
+        )
+        roles = role_categories(skills, text)
         concepts = query_concepts(skills, roles) + filter_concepts(plan, known)
         asked = asked_of(plan, f, concepts, words, roles)
         page = await self._results(plan, asked, _paging(request), request.sort)
         _log("search.keyword", started, page, skills=len(skills), words=len(words))
-        understood = QueryUnderstanding(skills=[s.id for s in skills], words=words)
+        understood = QueryUnderstanding(
+            skills=[s.id for s in skills], words=words, locations=plan.places
+        )
         return page.model_copy(update={"understood": understood})
 
     async def nlp(self, request: SearchRequest) -> SearchPage:
@@ -511,6 +517,19 @@ class SearchService:
         candidates = place_candidates(text)
         place = await self._repo.known_place(candidates) if candidates else None
         return (without_place(text, place), place) if place else (text, None)
+
+    async def _bare_place(self, q: str, words: list[str]) -> tuple[str, list[str], str | None]:
+        """A place among a keyword search's words, with no "in" before it ("python austin
+        tx"): the longest run of them that some resume's location contains. It becomes the
+        location filter, as in NLP search: locations aren't in the searched text, so as words
+        they found only the few who mention the city. Known skills are never places.
+        Returns (query, words, place) with the place's words taken out."""
+        candidates = place_runs(words)
+        place = await self._repo.known_place(candidates) if candidates else None
+        if place is None:
+            return q, words, None
+        gone = set(place.split())
+        return without_words(term_key(q), place), [w for w in words if w not in gone], place
 
     async def _certs(self, text: str) -> tuple[str, list[str], list[str]]:
         """(text without "certified", the certified skills' terms, their KB ids)."""

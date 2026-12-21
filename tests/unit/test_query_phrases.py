@@ -6,11 +6,14 @@ from app.services.query_phrases import (
     cert_spans,
     cert_subject,
     place_candidates,
+    place_runs,
     read_phrases,
     read_seniority,
     read_years,
     without_cert_markers,
     without_place,
+    without_words,
+    word_runs,
 )
 
 
@@ -80,3 +83,18 @@ def test_cert_phrases_find_the_subject_on_either_side() -> None:
     assert cert_subject(unknown, known) is None
     assert without_cert_markers("aws certified devops") == "aws devops"
     assert without_cert_markers("certified in kubernetes") == "kubernetes"
+
+
+def test_word_runs_longest_first_then_in_order() -> None:
+    assert word_runs(["a", "b", "c", "d"], longest=2) == ["a b", "b c", "c d", "a", "b", "c", "d"]
+    assert word_runs([]) == []
+
+
+def test_place_runs_skip_name_parts_alone() -> None:
+    assert place_runs(["new", "york"]) == ["new york", "york"]
+    assert place_runs(["co"]) == []
+
+
+def test_without_words_takes_out_the_run_or_each_word() -> None:
+    assert without_words("python austin tx dev", "austin tx") == "python dev"
+    assert without_words("austin python tx", "austin tx") == "python"
