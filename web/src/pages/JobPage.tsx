@@ -45,7 +45,7 @@ function JobEditor({ initial }: { initial: Posting | null }) {
   const [tab, setTab] = useState<"matches" | "shortlist">("matches");
   const [picked, setPicked] = useState<string | null>(null);
 
-  const { first, items, cursor, loadMore, loadingMore } = usePaged(req && JSON.stringify(req), (after) => matchJob(req!, after));
+  const { first, items, pager, pageError } = usePaged(req && JSON.stringify(req), (after) => matchJob(req!, after));
   const selected = items.find((h) => h.id === picked);
 
   async function run<T>(work: () => Promise<T>): Promise<T | undefined> {
@@ -161,12 +161,10 @@ function JobEditor({ initial }: { initial: Posting | null }) {
                   {first.data && <strong>{count.toLocaleString()} {count === 1 ? "candidate" : "candidates"}, best match first</strong>}
                 </>
               }
-              error={first.error}
+              error={first.error ?? pageError}
               loaded={first.data !== null}
               items={items}
-              cursor={cursor}
-              loadingMore={loadingMore}
-              onMore={loadMore}
+              pager={pager}
               selected={selected}
               onSelect={setPicked}
               onClose={() => setPicked(null)}

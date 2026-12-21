@@ -67,7 +67,7 @@ export function SearchPage() {
   const searchMode: SearchMode = asked && mode !== "id" ? mode : "keyword";
   const key = JSON.stringify([mode, request]);
 
-  const { first, items, cursor, loadMore, loadingMore } = usePaged(key, (after) =>
+  const { first, items, pager, pageError } = usePaged(key, (after) =>
     asked && mode === "id" ? getResume(q).then(pageOf) : search(searchMode, { ...request, cursor: after }),
   );
   const [picked, setPicked] = useState<string | null>(null);
@@ -113,12 +113,10 @@ export function SearchPage() {
             )}
           </>
         }
-        error={first.error}
+        error={first.error ?? pageError}
         loaded={first.data !== null}
         items={items}
-        cursor={cursor}
-        loadingMore={loadingMore}
-        onMore={loadMore}
+        pager={pager}
         selected={selected}
         onSelect={setPicked}
         onClose={() => setPicked(null)}

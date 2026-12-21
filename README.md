@@ -170,7 +170,7 @@ npm run coverage   # tests (also part of python -m scripts.check)
 Three parts: **Search** (natural language, keywords or resume ID, with type-ahead
 suggestions from the portal; checklist filters with counts, where only filters
 with values appear and the ticked ones show as chips below; results with match % and a side panel
-for the selected resume, full screen on phones), **Resume** (`/resumes/<id>`: the full
+for the selected resume, full screen on phones; numbered pages with Previous / Next), **Resume** (`/resumes/<id>`: the full
 profile, match breakdown and the 5 most similar candidates) and **Jobs** (`/jobs`: paste a
 job description, check and edit the requirements read from it as chips, see candidates
 ranked by match %, and shortlist them with notes). Choices: decisions 009 and 010.

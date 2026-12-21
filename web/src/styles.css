@@ -95,7 +95,16 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
 .examples li { padding: 4px 0; }
 .empty, .error { padding: 16px; margin: 0; }
 .error { color: var(--red); }
-.more { margin: 12px auto; display: flex; }
+/* numbered result pages */
+.pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; padding: 14px 8px 4px; }
+.page-num {
+  min-width: 36px; height: 36px; padding: 0 8px; border-radius: 999px; border: 1px solid transparent;
+  background: none; color: var(--blue); font: inherit; font-weight: 600; cursor: pointer;
+}
+.page-num:hover { background: var(--blue-soft); }
+.page-num.current { background: var(--blue); color: #fff; cursor: default; }
+.page-num:disabled:not(.current) { opacity: 0.6; cursor: default; }
+.pager-count { flex-basis: 100%; text-align: center; }
 
 /* --- result card --- */
 .result {
