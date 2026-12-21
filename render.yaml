@@ -1,0 +1,35 @@
+# Render Blueprint: the free public demo (decision 011). Render builds the Dockerfile from
+# the `mock` branch and redeploys on every push to it. Secrets marked `sync: false` are typed
+# into Render's dashboard when the Blueprint is created; they are never stored here.
+services:
+  - type: web
+    name: recruiter
+    runtime: docker
+    plan: free
+    branch: mock
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: MONGODB_URI # the Atlas connection string
+        sync: false
+      - key: MONGODB_DB
+        value: recruiter
+      - key: API_KEY # guards uploads and KB review
+        generateValue: true
+      - key: EXTRACTOR
+        value: groq
+      - key: GROQ_API_KEY # reads job descriptions; rules take over if it fails
+        sync: false
+      - key: EMBEDDER
+        value: fastembed
+      - key: EMBED_THREADS # the free plan has a fraction of one CPU
+        value: "1"
+      - key: WORKER_ENABLED # uploads are off in the demo; nothing to process
+        value: "false"
+      - key: FILE_STORE
+        value: local
+      - key: FILE_STORE_DIR
+        value: data/files
+      - key: DEMO_FILES_URL # PDFs of the 11,000 synthetic resumes
+        value: https://huggingface.co/datasets/akray2005/recruiter-demo-files/resolve/main/demo-files.tar.gz

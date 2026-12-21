@@ -87,13 +87,17 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # loop helps nobody. /health/ready reports the DB as down until it answers;
         # indexes are created on the next start or with `python -m scripts.create_indexes`.
         logger.exception("indexes.ensure_failed")
-    await warm_embedder(app.state.embedder)
+    # In the background (vs before serving): on a free host's slice of a CPU the load took
+    # ~90 s, and the host saw no open port meanwhile. A search arriving first waits for the
+    # same load (the embedder's lock), so nothing is computed twice.
+    warm = asyncio.create_task(warm_embedder(app.state.embedder), name="embedder-warm-up")
     stop = asyncio.Event()
     worker = _start_worker(app, settings, stop) if settings.worker_enabled else None
     try:
         yield
     finally:
         stop.set()
+        warm.cancel()
         if worker:
             await worker  # finishes the job in hand (if any), then returns
         await client.close()
