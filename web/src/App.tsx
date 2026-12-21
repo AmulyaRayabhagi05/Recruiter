@@ -1,5 +1,7 @@
 import { type FormEvent, useState } from "react";
-import { Link, Route, Routes, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, NavLink, Route, Routes, useNavigate, useSearchParams } from "react-router-dom";
+import { JobPage } from "./pages/JobPage";
+import { JobsPage } from "./pages/JobsPage";
 import { ResumePage } from "./pages/ResumePage";
 import { SearchPage } from "./pages/SearchPage";
 
@@ -64,12 +66,20 @@ export function App() {
           </Link>
           {/* Keyed by the URL's search so Back/Forward and example links refill the box. */}
           <SearchBox key={params.toString()} />
+          <nav className="nav" aria-label="Main">
+            <NavLink to="/" end>
+              Search
+            </NavLink>
+            <NavLink to="/jobs">Jobs</NavLink>
+          </nav>
         </div>
       </header>
       <main className="page">
         <Routes>
           <Route path="/" element={<SearchPage />} />
           <Route path="/resumes/:id" element={<ResumePage />} />
+          <Route path="/jobs" element={<JobsPage />} />
+          <Route path="/jobs/:id" element={<JobPage />} />
           <Route path="*" element={<p className="card">Page not found. <Link to="/">Back to search</Link></p>} />
         </Routes>
       </main>

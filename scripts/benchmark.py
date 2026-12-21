@@ -26,10 +26,32 @@ from app.repositories.mongo import RESUMES
 from scripts.db_target import add_target_args, open_db
 from scripts.relevance_eval import LABELS, write_between
 from scripts.results import REPORT, Timing, save
+from scripts.synthetic_resumes import TRACKS
 
 MARKERS = ("<!-- latency:start -->", "<!-- latency:end -->")
 CONCURRENT = 10  # recruiters searching at the same moment
 Request = Callable[[httpx.AsyncClient], Awaitable[httpx.Response]]
+
+
+def job_requirements(count: int, seed: int = 7) -> list[dict[str, Any]]:
+    """Job descriptions as recruiters would leave them after reading: a track's title, 4-6
+    required skills, 0-3 nice-to-haves, often years, sometimes a place."""
+    rng = random.Random(seed)  # noqa: S311 (test data, not secret)
+    out = []
+    for _ in range(count):
+        track = rng.choice(list(TRACKS.values()))
+        skills = rng.sample(track.skills, min(len(track.skills), rng.randint(4, 9)))
+        cut = rng.randint(4, min(6, len(skills)))
+        out.append(
+            {
+                "title": rng.choice(("", "Senior ", "Lead ")) + track.title,
+                "skills": skills[:cut],
+                "nice_to_have": skills[cut : cut + 3],
+                "min_years": rng.choice((None, 2, 3, 5, 8)),
+                "locations": rng.choice(([], [], ["Austin"], ["New York"])),
+            }
+        )
+    return out
 
 
 def cases(ids: list[str]) -> dict[str, list[Request]]:
@@ -54,6 +76,7 @@ def cases(ids: list[str]) -> dict[str, list[Request]]:
         "nlp_new": [post("/search/nlp", {"q": q}) for q in queries],
         "nlp": [post("/search/nlp", {"q": q}) for q in queries],
         "similar": [post(f"/resumes/{rid}/similar", {}) for rid in ids],
+        "job": [post("/jobs/match", {"requirements": r}) for r in job_requirements(len(queries))],
     }
 
 
@@ -67,6 +90,7 @@ def warm_up(ids: list[str]) -> list[Request]:
         lambda http: http.post("/api/v1/search/keyword", json=body),
         lambda http: http.post("/api/v1/search/nlp", json=body),
         lambda http: http.post(f"/api/v1/resumes/{ids[0]}/similar", json={}),
+        lambda http: http.post("/api/v1/jobs/match", json={"requirements": {"skills": ["go"]}}),
     ]
 
 
@@ -149,6 +173,7 @@ ROWS = {
     "nlp": "NLP search, a repeated query (vector cached)",
     "nlp_concurrent": f"NLP search, {CONCURRENT} recruiters at once (each request's time)",
     "similar": "Similar resumes (5)",
+    "job": "Job matching (a job description's requirements)",
 }
 
 

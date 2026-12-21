@@ -3,6 +3,7 @@ import pytest
 from app.adapters.hash_embedder import HashEmbedder
 from app.core.errors import InputValidationError, NotFoundError
 from app.core.limits import MAX_HIGHLIGHTS
+from app.models.posting import MatchRequest, Requirements
 from app.models.resume import TitleLevels
 from app.models.search import (
     MatchVia,
@@ -17,6 +18,7 @@ from app.services.kb_service import KbService
 from app.services.search_service import (
     SearchService,
     exact,
+    job_concepts,
     meaningful,
     query_concepts,
     query_plan,
@@ -392,3 +394,60 @@ def test_a_category_naming_the_role_is_judged_in_titles_not_skills() -> None:
     assert role_categories([python], "python developer") == []  # skills, not categories
     concepts = query_concepts([data, python], ["data"])
     assert [c.skill for c in concepts] == ["python"]
+
+
+async def test_a_job_ranks_by_required_skills_first_and_never_lists_nice_to_haves_missing(
+    repo: FakeSearchRepository,
+) -> None:
+    repo.rows = [
+        row(1, skills=["kafka"], evidenced_skills=["kafka"]),
+        row(2, skills=["python"], evidenced_skills=["python"]),
+        row(3, skills=["python", "kafka"], evidenced_skills=["python", "kafka"]),
+    ]
+    kb = KbService(FakeSkillRepository(), FakeKbCandidateRepository(), FakeResumeRepository())
+    service = SearchService(repo, kb, HashEmbedder(8), FakeResumeRepository())
+    r = Requirements(
+        title="Senior Data Engineer",
+        min_years=5,
+        skills=["Python"],
+        nice_to_have=["kafka", "python"],  # a nice-to-have that is also required counts once
+        locations=["Austin"],
+        certifications=["AWS"],
+    )
+    page = await service.job(MatchRequest(requirements=r))
+    assert [h.id for h in page.items] == [row(3).id, row(2).id, row(1).id]
+    best, second, last = (h.match for h in page.items)
+    assert best and second and last
+    assert second.missing == [] and last.missing == ["Python"]
+    assert [t.skill for t in best.matched if t.preferred] == ["kafka"]
+    plan = repo.plans[0]
+    # places and certificates filter; years only score (a band, not a filter)
+    assert (plan.places, plan.cert_skills, plan.min_years, plan.text) == (
+        ["austin"],
+        ["aws"],
+        None,
+        None,
+    )
+    u = page.understood
+    assert (u.skills, u.min_years, u.locations, u.certifications) == (
+        ["python"],
+        5,
+        ["austin"],
+        ["aws"],
+    )
+    assert u.words == ["senior", "data", "engineer"] and u.meaning
+
+
+async def test_an_empty_job_browses_and_unknown_skills_stay_as_written(
+    service: SearchService,
+) -> None:
+    page = await service.job(MatchRequest(requirements=Requirements()))
+    assert page.understood.skills == [] and page.items[0].match is None
+    known = await KbService(
+        FakeSkillRepository(), FakeKbCandidateRepository(), FakeResumeRepository()
+    ).lookup(["data"])
+    concepts = job_concepts(["Zig Lang", "data", "zig lang"], known)
+    assert [(c.term, c.skill, c.category) for c in concepts] == [
+        ("zig lang", None, False),
+        (known["data"].name, "data", True),
+    ]

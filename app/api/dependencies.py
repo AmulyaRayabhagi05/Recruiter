@@ -15,16 +15,21 @@ from app.core.errors import UnauthorizedError
 from app.interfaces.embedder import Embedder
 from app.interfaces.file_store import FileStore
 from app.interfaces.ingest_job_repository import IngestJobRepository
+from app.interfaces.jd_reader import JdReader
+from app.interfaces.posting_repository import PostingRepository
 from app.interfaces.resume_repository import ResumeRepository
 from app.interfaces.search_repository import SearchRepository
 from app.interfaces.skill_repository import KbCandidateRepository, SkillRepository
 from app.repositories.ingest_job_repository import MongoIngestJobRepository
 from app.repositories.mongo import Document, ping
+from app.repositories.posting_repository import MongoPostingRepository
 from app.repositories.resume_repository import MongoResumeRepository
 from app.repositories.search_repository import MongoSearchRepository
 from app.repositories.skill_repository import MongoKbCandidateRepository, MongoSkillRepository
 from app.services.ingest_service import IngestService
+from app.services.jd_reader import RulesJdReader
 from app.services.kb_service import KbService
+from app.services.posting_service import PostingService
 from app.services.resume_service import ResumeService
 from app.services.search_service import SearchService
 
@@ -42,6 +47,11 @@ def get_file_store(request: Request) -> FileStore:
 def get_embedder(request: Request) -> Embedder:
     embedder: Embedder = request.app.state.embedder  # set by the lifespan in app.main
     return embedder
+
+
+def get_jd_reader(request: Request) -> JdReader | None:
+    reader: JdReader | None = request.app.state.jd_reader  # set by the lifespan in app.main
+    return reader
 
 
 def get_db_ping(
@@ -110,6 +120,22 @@ def get_search_service(
     resumes: ResumeRepository = Depends(get_resume_repository),
 ) -> SearchService:
     return SearchService(repo, kb, embedder, resumes)
+
+
+def get_posting_repository(
+    db: AsyncDatabase[Document] = Depends(get_database),
+) -> PostingRepository:
+    return MongoPostingRepository(db)
+
+
+def get_posting_service(
+    repo: PostingRepository = Depends(get_posting_repository),
+    resumes: ResumeRepository = Depends(get_resume_repository),
+    kb: KbService = Depends(get_kb_service),
+    places: SearchRepository = Depends(get_search_repository),
+    llm: JdReader | None = Depends(get_jd_reader),
+) -> PostingService:
+    return PostingService(repo, resumes, kb, RulesJdReader(kb, places), llm)
 
 
 def require_api_key(

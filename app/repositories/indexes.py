@@ -17,6 +17,7 @@ from pymongo.operations import SearchIndexModel
 
 from app.repositories.mongo import (
     INGEST_JOBS,
+    JOB_POSTINGS,
     KB_CANDIDATES,
     KB_SYNONYMS,
     RESUMES,
@@ -69,11 +70,18 @@ KB_CANDIDATE_INDEXES = [
     IndexModel([("status", ASCENDING), ("count", DESCENDING)], name="ix_candidate_status"),
 ]
 
+POSTING_INDEXES = [
+    # GET /jobs (recently changed first, keyset pagination like resumes). Single postings
+    # and shortlist edits go by _id.
+    IndexModel([("updated_at", DESCENDING), ("_id", DESCENDING)], name="ix_posting_updated"),
+]
+
 INDEXES = {
     RESUMES: RESUME_INDEXES,
     INGEST_JOBS: INGEST_JOB_INDEXES,
     SKILLS: SKILL_INDEXES,
     KB_CANDIDATES: KB_CANDIDATE_INDEXES,
+    JOB_POSTINGS: POSTING_INDEXES,
 }
 
 

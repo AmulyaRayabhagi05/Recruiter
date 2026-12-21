@@ -30,7 +30,7 @@ MAX_TERM_LEN = 64  # longer "skills" are sentences, not terms
 MAX_TERM_WORDS = 5
 
 # --- search ---
-MAX_QUERY_LEN = 200  # a search box, not a document (job descriptions come in Phase 10)
+MAX_QUERY_LEN = 200  # a search box, not a document (job descriptions: MAX_JD_CHARS)
 MAX_FILTER_VALUES = 20  # per filter: bounds the size of the search clause
 MAX_FILTER_VALUE_LEN = 100
 MAX_YEARS = 60
@@ -47,3 +47,9 @@ DEFAULT_SIMILAR = 5  # similar resumes shown on a resume (user's choice); more o
 SEMANTIC_POOL = 300
 MAX_SIMILAR_SKILLS = 15  # a resume's used skills compared for "similar": bounds the clauses
 MAX_PLACE_WORDS = 3  # "in new york city": longest place name read after "in"
+
+# --- job descriptions and shortlists (Phase 10) ---
+MAX_JD_CHARS = 20_000  # a long job post is ~6k characters; same bound as resume text to the LLM
+MAX_POSTING_TITLE_LEN = 200
+MAX_SHORTLIST = 200  # candidates on one job's shortlist: a recruiter's working list, not a dump
+MAX_NOTE_LEN = 1_000

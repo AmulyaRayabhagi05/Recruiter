@@ -2,6 +2,7 @@
 
 import argparse
 import io
+import json
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -133,7 +134,7 @@ def test_timing_p95() -> None:
     assert many.median_ms == 50.5 and 95 <= many.p95_ms <= 96
 
 
-FAST = {"id": 5.0, "keyword": 100.0, "nlp_new": 250.0, "similar": 150.0}
+FAST = {"id": 5.0, "keyword": 100.0, "nlp_new": 250.0, "similar": 150.0, "job": 300.0}
 
 
 def _measured(monkeypatch: pytest.MonkeyPatch, **sections: dict[str, object]) -> None:
@@ -177,7 +178,10 @@ def test_benchmark_cases_use_distinct_queries_and_ids() -> None:
     ids = ["a" * 24, "b" * 24]
     cases = benchmark.cases(ids)
     assert len(cases["id"]) == len(cases["similar"]) == 2
-    assert len(cases["nlp_new"]) == len(cases["keyword"]) == 5 * len(LABELS)
+    assert len(cases["nlp_new"]) == len(cases["keyword"]) == len(cases["job"]) == 5 * len(LABELS)
+    jobs = benchmark.job_requirements(50)
+    assert all(4 <= len(j["skills"]) <= 6 and len(j["nice_to_have"]) <= 3 for j in jobs)
+    assert len({json.dumps(j) for j in jobs}) == 50  # all different: no cache flatters them
     table = benchmark.render({"id": results.Timing(4.0, 9.6)}, 11_000, "bge")
     assert "| ID lookup (`GET /resumes/{id}`) | 4 ms | 10 ms |" in table and "11,000" in table
 

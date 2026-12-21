@@ -10,7 +10,7 @@ Every search can be narrowed with filters (skills, category, years of experience
 
 **Bonus:** paste a **job description** to get candidates ranked by match %, with what's missing ("missing: Kubernetes"), and pick them into a shortlist.
 
-> **Status:** Phase 8 (scale and quality): every search type measured on 11,000 resumes and held to latency and relevance targets by the gate ([report](docs/report.md)). The UI and job-description matching come next. The code arrives phase by phase. See [docs/devlog.md](docs/devlog.md).
+> **Status:** Phase 10 (job-description matching): paste a job description, check the requirements read from it, rank candidates and shortlist them per job. Every search type is measured on 11,000 resumes and held to latency and relevance targets by the gate ([report](docs/report.md)). The code arrives phase by phase. See [docs/devlog.md](docs/devlog.md).
 
 ---
 
@@ -101,6 +101,11 @@ Full design, diagrams, trade-offs and requirements: **[docs/architecture.md](doc
 | POST | `/api/v1/search/keyword` | Keyword search. Body: `q`, `filters` (skills, categories, companies, titles, locations, certifications, languages, min/max years), `sort` (`relevance`·`newest`·`experience`), `limit`, `cursor`. Each result: summary card, match % with matched/missing terms, highlights. First page: `total` and facet counts |
 | POST | `/api/v1/search/nlp` | Plain-language search, same body and page as keyword. `understood` shows the years, places, certificates and seniority read from `q`; results add a `meaning` part (15 of 100) |
 | POST | `/api/v1/resumes/{id}/similar` | Resumes like this one (5 by default): skills used at work, years, current title, meaning. Optional body: `filters`, `limit`, `cursor`, `min_match`. Never the resume itself |
+| POST | `/api/v1/jobs/read` | Requirements read from a pasted job description (`text`): title, years, required skills, nice-to-haves, locations, certifications. The LLM reads it when configured, else rules + the KB; `read_by` says which |
+| POST | `/api/v1/jobs/match` | Resumes ranked against `requirements` (as read and edited), same page as search. Nice-to-haves add a smaller bonus and are never missing; places and certifications filter; years and the title only score |
+| POST / GET | `/api/v1/jobs` | Save a job (`title`, `text`, `requirements`) / list saved jobs, recently changed first |
+| GET / PATCH / DELETE | `/api/v1/jobs/{id}` | One job with its shortlist / change its title, text or requirements / delete it |
+| PUT / DELETE | `/api/v1/jobs/{id}/shortlist/{resume_id}` | Shortlist a person with an optional `note` (PUT again to change it) / take them off. At most 200 per job |
 | GET | `/api/v1/kb/resolve?term=k8s` | The skill a word means (with aliases, parents, ancestors), 404 if unknown |
 | GET | `/api/v1/kb/skills/{id}` | One skill. A deprecated id resolves to its replacement |
 | GET | `/api/v1/kb/candidates?status=pending` | Unknown terms waiting for review, most seen first |
@@ -113,6 +118,7 @@ A search result is a snippet view: the matched lines (highlights) and the key fa
 resume is `GET /api/v1/resumes/{id}`.
 
 Upload and KB-review routes need the `X-API-Key` header when `API_KEY` is set (always in staging and production).
+Job routes don't, because the browser UI saves jobs and shortlists (see decision 010).
 Errors are always `application/problem+json` with a stable `code`. Full docs at `/docs` when running.
 
 ```bash
@@ -155,9 +161,11 @@ npm run dev        # http://localhost:5173, calls the API on :8000 through a pro
 npm run build      # web/dist, which the API then serves at http://localhost:8000/
 npm run coverage   # tests (also part of python -m scripts.check)
 ```
-Two pages: **Search** (natural language, keywords or resume ID; filter pills; results with
-match % beside a preview of the selected resume) and **Resume** (`/resumes/<id>`: the full
-profile, match breakdown and the 5 most similar candidates). Choices: decision 009.
+Three parts: **Search** (natural language, keywords or resume ID; filter pills; results with
+match % and a side panel for the selected resume), **Resume** (`/resumes/<id>`: the full
+profile, match breakdown and the 5 most similar candidates) and **Jobs** (`/jobs`: paste a
+job description, check and edit the requirements read from it as chips, see candidates
+ranked by match %, and shortlist them with notes). Choices: decisions 009 and 010.
 
 ### Load the resume set (main way resumes get in)
 The resumes are a preloaded set: a folder of PDFs. Each file name becomes the resume's unique id

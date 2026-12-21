@@ -13,7 +13,8 @@ export interface MatchScore {
   certifications: number | null;
   requirements: number | null;
   meaning: number | null;
-  matched: { term: string; via: MatchVia; skill: string | null }[];
+  preferred?: number | null; // job matching: the nice-to-haves part
+  matched: { term: string; via: MatchVia; skill: string | null; preferred?: boolean }[];
   missing: string[];
 }
 
@@ -135,7 +136,12 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
     const body = await response.json().catch(() => null);
     throw new ApiError(response.status, body?.detail ?? `Request failed (${response.status})`);
   }
-  return response.json() as Promise<T>;
+  // 204 No Content (a delete) has no body to parse.
+  return (response.status === 204 ? undefined : response.json()) as Promise<T>;
+}
+
+function send<T>(method: string, path: string, body: unknown): Promise<T> {
+  return call(path, { method, body: JSON.stringify(body) });
 }
 
 export type SearchMode = "nlp" | "keyword";
@@ -159,4 +165,87 @@ export function getResume(id: string): Promise<Resume> {
 
 export function fileUrl(id: string): string {
   return `${BASE}/resumes/${id}/file`;
+}
+
+// Job matching (/jobs). Mirrors app/models/posting.py.
+
+export interface Requirements {
+  title: string | null;
+  min_years: number | null;
+  max_years: number | null;
+  skills: string[];
+  nice_to_have: string[];
+  locations: string[];
+  certifications: string[];
+}
+
+export interface ReadResult {
+  requirements: Requirements;
+  read_by: string;
+}
+
+export interface ShortlistEntry {
+  resume_id: string;
+  note: string;
+  added_at: string;
+  name: string | null;
+  headline: string | null;
+}
+
+export interface Posting {
+  id: string;
+  title: string;
+  text: string;
+  requirements: Requirements;
+  shortlist: ShortlistEntry[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PostingSummary {
+  id: string;
+  title: string;
+  shortlisted: number;
+  updated_at: string;
+}
+
+export interface PostingPage {
+  items: PostingSummary[];
+  next_cursor: string | null;
+}
+
+export function readDescription(text: string): Promise<ReadResult> {
+  return send("POST", "/jobs/read", { text });
+}
+
+export function matchJob(requirements: Requirements, cursor?: string): Promise<SearchPage> {
+  return send("POST", "/jobs/match", { requirements, cursor });
+}
+
+export function listJobs(): Promise<PostingPage> {
+  return call("/jobs?limit=100");
+}
+
+export function getJob(id: string): Promise<Posting> {
+  return call(`/jobs/${id}`);
+}
+
+export function createJob(title: string, text: string, requirements: Requirements): Promise<Posting> {
+  return send("POST", "/jobs", { title, text, requirements });
+}
+
+export function updateJob(id: string, change: { title?: string; requirements?: Requirements }): Promise<Posting> {
+  return send("PATCH", `/jobs/${id}`, change);
+}
+
+export function deleteJob(id: string): Promise<void> {
+  return call(`/jobs/${id}`, { method: "DELETE" });
+}
+
+export function shortlist(jobId: string, resumeId: string, note: string): Promise<Posting> {
+  return send("PUT", `/jobs/${jobId}/shortlist/${resumeId}`, { note });
+}
+
+export function unshortlist(jobId: string, resumeId: string): Promise<Posting> {
+  return call(`/jobs/${jobId}/shortlist/${resumeId}`, { method: "DELETE" });
 }
