@@ -102,3 +102,4 @@ One dated line per step. Newest at the bottom.
 - 2026-12-20: Phone layout (≤860 px: full-screen preview; ≤640 px: stacked header, larger touch targets). Shortlist rows get their card padding back.
 - 2026-12-20: Request words ("give", "show", "list", …) and common English function words are stopwords, so "give me python developers" no longer lists "give" as missing. Typo-catching uses only the conversational words, so "profiler" or "providers" stay real terms.
 - 2026-12-20: Type-ahead suggestions: `GET /api/v1/search/suggest` completes the last words typed from the commonest 1,000 skills, current titles and locations (one facet query, cached 10 min). README and architecture docs now describe the Render + Atlas + Groq stack (no Cloudflare).
+- 2026-12-20: Back to the three search types beside the box (natural language, keywords, resume ID), at the user's request; suggestions stay, and are off in Resume ID mode.

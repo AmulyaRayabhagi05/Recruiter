@@ -6,6 +6,9 @@ const WAIT_MS = 150; // after the last keystroke: one request per pause, not per
 
 type Props = {
   value: string;
+  placeholder: string;
+  /** Off for an ID search. */
+  suggest: boolean;
   onChange: (value: string) => void;
   /** A suggestion was picked (click or Enter): search for it straight away. */
   onPick: (value: string) => void;
@@ -14,12 +17,12 @@ type Props = {
 /** The search box, completing what is typed with skills, job titles and places that
  * resumes in the portal hold, like a web search box. Arrow keys move, Enter picks,
  * Escape closes. Suggestions only follow typing, so a box refilled from the URL stays shut. */
-export function SuggestInput({ value, onChange, onPick }: Props) {
+export function SuggestInput({ value, placeholder, suggest: wantsSuggestions, onChange, onPick }: Props) {
   const [typed, setTyped] = useState(false);
   const [items, setItems] = useState<Suggestion[]>([]);
   const [active, setActive] = useState(-1);
   // Not after a space (the word is done) or for an id, as the server would say nothing.
-  const wanted = typed && value.trim().length >= 2 && !/\s$/.test(value) && !looksLikeId(value);
+  const wanted = wantsSuggestions && typed && value.trim().length >= 2 && !/\s$/.test(value) && !looksLikeId(value);
 
   useEffect(() => {
     if (!wanted) return;
@@ -73,7 +76,7 @@ export function SuggestInput({ value, onChange, onPick }: Props) {
         autoComplete="off"
         value={value}
         maxLength={200}
-        placeholder="Search people, skills or a resume ID"
+        placeholder={placeholder}
         onChange={(e) => {
           setTyped(true);
           onChange(e.target.value);

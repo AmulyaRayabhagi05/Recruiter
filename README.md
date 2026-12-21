@@ -1,6 +1,6 @@
 # Recruiter: Resume Search Portal
 
-Search about 11k PDF resumes from **one search box**. It decides the kind of search itself (a resume ID opens that resume; anything else is read as plain language, which also covers plain keywords) and suggests completions as you type from the skills, job titles and places the resumes actually hold. Underneath there are three ways to search:
+Search about 11k PDF resumes three ways (pick one beside the search box). While you type, the box suggests completions from the skills, job titles and places the resumes actually hold:
 
 - **Keyword**: exact company / title / skill matches, fuzzy text, synonyms, and category browsing with counts.
 - **NLP / intent**: plain language. "senior python engineer in Austin, 5+ years, AWS certified" turns the years, place and certificate into filters; "senior" and the query's meaning (bge-small embeddings) add to the score. A search for **cloud** also finds a resume that only says **AWS**.
@@ -12,7 +12,7 @@ Every search can be narrowed with filters (skills, category, years of experience
 
 > **Live demo:** a free public copy runs on Render from the `mock` branch (see [Deploy](#deploy)).
 >
-> **Status:** Phase 10 (job-description matching) plus UI polish: one search box that picks the search kind, type-ahead suggestions, checklist filters, and a phone layout. Every search type is measured on 11,000 resumes and held to latency and relevance targets by the gate ([report](docs/report.md)). The code arrives phase by phase. See [docs/devlog.md](docs/devlog.md).
+> **Status:** Phase 10 (job-description matching) plus UI polish: type-ahead suggestions, checklist filters, and a phone layout. Every search type is measured on 11,000 resumes and held to latency and relevance targets by the gate ([report](docs/report.md)). The code arrives phase by phase. See [docs/devlog.md](docs/devlog.md).
 
 ---
 
@@ -167,8 +167,8 @@ npm run dev        # http://localhost:5173, calls the API on :8000 through a pro
 npm run build      # web/dist, which the API then serves at http://localhost:8000/
 npm run coverage   # tests (also part of python -m scripts.check)
 ```
-Three parts: **Search** (one box that decides between resume ID and plain-language search,
-with type-ahead suggestions from the portal; checklist filters with counts, where only filters
+Three parts: **Search** (natural language, keywords or resume ID, with type-ahead
+suggestions from the portal; checklist filters with counts, where only filters
 with values appear and the ticked ones show as chips below; results with match % and a side panel
 for the selected resume, full screen on phones), **Resume** (`/resumes/<id>`: the full
 profile, match breakdown and the 5 most similar candidates) and **Jobs** (`/jobs`: paste a
