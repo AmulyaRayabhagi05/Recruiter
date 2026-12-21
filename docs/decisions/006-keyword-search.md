@@ -45,3 +45,11 @@ The full resume is one call away (`GET /resumes/{id}`), and contact details are 
 - Highlights: 3 per result.
 - Facets: 20 buckets each.
 - Text clauses answered per page: 24 per query (32-bit score), more in extra queries.
+
+## Addendum (2026-12-20): places in a keyword search
+A resume's location is a filter field, not searched text, so "austin, tx" as keywords found
+only the few people who mention the city in their write-up. Keyword search now reads a place
+from its leftover words (not known skills), with no "in" needed: the longest run of up to 3
+words that some resume's location contains becomes the location filter, as NLP search does
+after "in". Name parts that are ordinary words alone ("new", "co", "san") only count with a
+neighbour, so "new grad" stays words. Cost: one small extra search query when words remain.
