@@ -6,17 +6,28 @@ import { JobsPage } from "./pages/JobsPage";
 import { ResumePage } from "./pages/ResumePage";
 import { SearchPage } from "./pages/SearchPage";
 
-/** One box for every kind of search: an id opens that resume, anything else is read as
- * plain language (which also covers plain keywords). The page decides, not the recruiter. */
+const MODES = [
+  { value: "nlp", name: "Natural language" },
+  { value: "keyword", name: "Keywords" },
+  { value: "id", name: "Resume ID" },
+];
+
+const PLACEHOLDER: Record<string, string> = {
+  nlp: "e.g. senior python engineer in Austin, 5+ years",
+  keyword: "e.g. python aws kubernetes",
+  id: "Resume ID or your reference",
+};
+
 function SearchBox() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const [q, setQ] = useState(params.get("q") ?? "");
+  const [mode, setMode] = useState(params.get("mode") ?? "nlp");
 
   function go(text: string) {
     if (!text.trim()) return;
     // A new search starts without the previous one's filters.
-    navigate(`/?${new URLSearchParams({ q: text.trim() })}`);
+    navigate(`/?${new URLSearchParams({ q: text.trim(), mode })}`);
   }
 
   function submit(event: FormEvent) {
@@ -26,8 +37,18 @@ function SearchBox() {
 
   return (
     <form className="search-box" role="search" onSubmit={submit}>
+      <select aria-label="Search mode" value={mode} onChange={(e) => setMode(e.target.value)}>
+        {MODES.map((m) => (
+          <option key={m.value} value={m.value}>
+            {m.name}
+          </option>
+        ))}
+      </select>
       <SuggestInput
         value={q}
+        placeholder={PLACEHOLDER[mode]}
+        // An id is not a word to complete.
+        suggest={mode !== "id"}
         onChange={setQ}
         onPick={(text) => {
           setQ(text);

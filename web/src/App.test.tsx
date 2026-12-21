@@ -141,25 +141,16 @@ describe("search page", () => {
     expect(screen.queryByRole("button", { name: "Show more" })).not.toBeInTheDocument();
   });
 
-  it("finds one resume by id on its own, without filters", async () => {
-    const calls = renderAt(`/?q=${ID_A}`, SEARCH);
+  it("finds one resume by id, without filters", async () => {
+    renderAt(`/?q=${ID_A}&mode=id`, SEARCH);
     expect(await screen.findByText("1 result")).toBeInTheDocument();
-    expect(screen.getByText("Found by resume ID")).toBeInTheDocument();
-    expect(calls.map((c) => c.route)).not.toContain("POST /search/nlp");
     expect(screen.queryByLabelText("Minimum years")).not.toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "Ada Lovelace" })).toBeInTheDocument();
   });
 
-  it("searches the words when no resume has that id, and shows API errors", async () => {
-    const calls = renderAt(`/?q=REF-9`, { "POST /search/nlp": { body: page([hit(ID_B, "Grace Hopper")]) } });
-    expect(await screen.findByRole("button", { name: /Grace Hopper/ })).toBeInTheDocument();
-    expect(calls.map((c) => c.route)).toEqual(["GET /resumes/by-external-id/REF-9", "POST /search/nlp"]);
-    expect(screen.queryByText("Found by resume ID")).not.toBeInTheDocument();
-  });
-
-  it("shows an error when the id lookup fails for another reason", async () => {
-    renderAt(`/?q=REF-9`, { "GET /resumes/by-external-id/REF-9": { status: 502, body: { detail: "Search is down" } } });
-    expect(await screen.findByRole("alert")).toHaveTextContent("Search is down");
+  it("reports an unknown id", async () => {
+    renderAt(`/?q=REF-9&mode=id`, {});
+    expect(await screen.findByRole("alert")).toHaveTextContent("Resume not found");
   });
 
   it("shows API errors", async () => {
@@ -172,16 +163,16 @@ describe("search page", () => {
     expect(await screen.findByText(/No resumes match/)).toBeInTheDocument();
   });
 
-  it("submits the header search, deciding the kind of search itself", async () => {
+  it("submits the header search with its mode", async () => {
     const calls = renderAt("/", SEARCH);
     await screen.findByText("1 person");
-    expect(screen.queryByLabelText("Search mode")).not.toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText("Search mode"), "keyword");
     await userEvent.click(screen.getByRole("button", { name: "Search" })); // empty: ignored
     expect(calls).toHaveLength(1);
     await userEvent.type(screen.getByLabelText("Search resumes"), " python ");
     await userEvent.click(screen.getByRole("button", { name: "Search" }));
-    await screen.findByText("2 results");
-    expect(calls.at(-1)).toMatchObject({ route: "POST /search/nlp", body: { q: "python" } });
+    await screen.findByText("1 result");
+    expect(calls.at(-1)).toMatchObject({ route: "POST /search/keyword", body: { q: "python" } });
   });
 });
 
@@ -231,6 +222,16 @@ describe("search suggestions", () => {
     await userEvent.type(screen.getByLabelText("Search resumes"), "{selectall}python ");
     await new Promise((r) => setTimeout(r, 250));
     expect(calls.filter((c) => c.route.startsWith("GET /search/suggest") && !c.route.endsWith("q=dat"))).toEqual([]);
+  });
+
+  it("offers none in Resume ID mode", async () => {
+    const calls = renderAt("/", SUGGESTED);
+    await screen.findByText("1 person");
+    await userEvent.selectOptions(screen.getByLabelText("Search mode"), "id");
+    expect(screen.getByLabelText("Search resumes")).toHaveAttribute("placeholder", "Resume ID or your reference");
+    await userEvent.type(screen.getByLabelText("Search resumes"), "dat");
+    await new Promise((r) => setTimeout(r, 250));
+    expect(calls.some((c) => c.route.startsWith("GET /search/suggest"))).toBe(false);
   });
 
   it("keeps the box working when suggestions fail", async () => {
