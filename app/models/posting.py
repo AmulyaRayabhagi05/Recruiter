@@ -74,6 +74,7 @@ class PostingUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     title: Title | None = None
+    text: str | None = Field(None, max_length=MAX_JD_CHARS)
     requirements: Requirements | None = None
 
 

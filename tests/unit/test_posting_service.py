@@ -61,6 +61,7 @@ async def test_create_get_update_list_and_delete() -> None:
     changed = await s.update(job.id, PostingUpdate(requirements=Requirements(skills=["sql"])))
     assert changed.title == "Data Engineer" and changed.requirements.skills == ["sql"]
     assert (await s.update(job.id, PostingUpdate())).requirements.skills == ["sql"]
+    assert (await s.update(job.id, PostingUpdate(text="We need SQL"))).text == "We need SQL"
     second = await s.create(NewPosting(title="SRE"))
     first_page = await s.list_page(1, None)
     assert [p.id for p in first_page.items] == [second.id] and first_page.next_cursor
