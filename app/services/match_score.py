@@ -5,9 +5,9 @@ Like an ATS scanning a resume against what was asked, each result is scored in p
 | Part | Weight | Full marks when |
 |---|---|---|
 | skills | 40 | every asked skill is used in work experience or projects |
-| title | 20 | every asked title word / title / category is in the current job title |
+| keywords | 20 | every other asked word appears in work experience or projects |
 | experience | 20 | years are in the asked range |
-| keywords | 10 | every other asked word appears |
+| title | 10 | every asked title word / title / category is in the current job title |
 | certifications | 5 | an asked certification is held |
 | requirements | 5 | company / location / language filters are met |
 | preferred | 10 | every nice-to-have skill of a job description is used at work |
@@ -15,6 +15,11 @@ Like an ATS scanning a resume against what was asked, each result is scored in p
 Only the parts a search asks about count; their weights are scaled back to 100. The user's
 rule (2026-12-19): **a skill counts only when the work shows it**. A skill that is only
 listed earns nothing and is reported as `listed`.
+
+The title is a bonus, not a gate (the user's rule, 2026-12-20): a searched word ("monolith")
+counts fully when the work shows it, and earns half its title credit there too. Before, the
+title outweighed the word 2 to 1, so someone who built a monolith but never held it in a
+title capped at 33%; now 83%, and 100% with it in the current title.
 
 NLP and similar-resume search add **meaning** (how close the resume's embedding is to the
 query's), worth 15 of the 100 by the user's choice (2026-12-20); the parts above share the
@@ -45,9 +50,9 @@ from app.services.kb_graph import term_key
 
 WEIGHTS = {
     "skills": 40,
-    "title": 20,
+    "title": 10,
     "experience": 20,
-    "keywords": 10,
+    "keywords": 20,
     "certifications": 5,
     "requirements": 5,
     # Nice-to-haves of a job description (Phase 10, the user's rule): a bonus worth a quarter
@@ -66,6 +71,11 @@ RECENCY = (
     (TextWhere.TITLE_BEFORE, 0.7),
     (TextWhere.TITLE_OLDER, 0.5),
 )
+# A searched word in no title but in the work still earns this much of its title credit.
+TITLE_FROM_WORK = 0.5
+# A searched word only listed (skills, summary), not seen in the work: like a listed skill,
+# it earns less (half, vs a skill's nothing: a free word has no "listed" field to tell).
+WORD_ELSEWHERE = 0.5
 CATEGORY_FULL = 3  # skills used at work in a category for full marks on it
 LISTED_FIELDS = ("skills", "skill_ancestors", "skill_categories")
 MEANING_POINTS = 15
@@ -228,18 +238,31 @@ def concept_clauses(c: Concept, item: int, share: float, part: str = "skills") -
     return clauses
 
 
-def title_clauses(kind: TestKind, value: str, share: float) -> list[ScoreClause]:
-    """One title item, credited by the most recent job whose title meets it."""
+def title_clauses(
+    kind: TestKind, value: str, share: float, from_work: bool = False
+) -> list[ScoreClause]:
+    """One title item, credited by the most recent job whose title meets it; with
+    `from_work` (a searched word), failing that by the work mentioning it."""
+    levels = [*RECENCY, *([(TextWhere.WORK, TITLE_FROM_WORK)] if from_work else [])]
     clauses: list[ScoreClause] = []
     newer: list[ScoreTest] = []
-    for where, recency in RECENCY:
+    for where, credit in levels:
         if kind is TestKind.HAS:
             test = has(f"titles.{where}_categories", value)
         else:
             test = ScoreTest(kind=kind, value=value, where=where)
-        clauses.append(_clause("title", -1, None, share * recency, test, newer))
+        clauses.append(_clause("title", -1, None, share * credit, test, newer))
         newer = [*newer, test]
     return clauses
+
+
+def keyword_clauses(word: str, item: int, share: float) -> list[ScoreClause]:
+    """A searched word: full credit in the work, less when only elsewhere."""
+    work = text(word, TextWhere.WORK)
+    return [
+        _clause("keywords", item, MatchVia.TEXT, share, work, []),
+        _clause("keywords", item, MatchVia.TEXT, share * WORD_ELSEWHERE, text(word), [work]),
+    ]
 
 
 def part_points(asked: Asked) -> dict[str, float]:
@@ -294,6 +317,18 @@ def meaning_clauses(closeness: dict[str, float], points: float) -> list[ScoreCla
     ]
 
 
+def title_part(asked: Asked, points: float) -> list[ScoreClause]:
+    items = asked.title_items()
+    words = set(asked.words)  # not title_words: "senior" in the work proves nothing
+    return [
+        clause
+        for kind, value in items
+        for clause in title_clauses(
+            kind, value, points / len(items), kind is TestKind.TEXT and value in words
+        )
+    ]
+
+
 def experience_clause(asked: Asked, points: float) -> ScoreClause:
     # A years filter returns only resumes in range, so they all earn it (a constant);
     # a band read from "senior" only scores, so it is a real test.
@@ -318,14 +353,12 @@ def score_clauses(asked: Asked) -> list[ScoreClause]:
     for i, c in enumerate(asked.concepts):
         clauses += concept_clauses(c, i, share("skills", len(asked.concepts)))
     for i, w in enumerate(asked.words, start=len(asked.concepts)):
-        each = share("keywords", len(asked.words))
-        clauses.append(_clause("keywords", i, MatchVia.TEXT, each, text(w), []))
+        clauses += keyword_clauses(w, i, share("keywords", len(asked.words)))
     first = len(asked.concepts) + len(asked.words)
     for i, c in enumerate(asked.preferred, start=first):
         clauses += concept_clauses(c, i, share("preferred", len(asked.preferred)), "preferred")
-    items = asked.title_items()
-    for kind, value in items:
-        clauses += title_clauses(kind, value, share("title", len(items)))
+    if "title" in points:
+        clauses += title_part(asked, points["title"])
     if "experience" in points:
         clauses.append(experience_clause(asked, points["experience"]))
     for part in ("certifications", "requirements"):

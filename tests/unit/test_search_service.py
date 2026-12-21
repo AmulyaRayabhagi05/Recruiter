@@ -202,10 +202,11 @@ async def test_text_checks_explain_words_and_unknown_skills(
     ]
     request = SearchRequest(q="fintech", filters=SearchFilters(skills=["databricks"]), limit=5)
     page = await service.keyword(request)
-    # Person 3: the word and the unknown skill used at work: skills 40 + keywords 10 of 70
-    # (no job titles for the title part): 71. Person 2: 40 of 70. Person 1: 10 of 70.
+    # Person 3: the word and the unknown skill used at work: skills 40 + keywords 20 + half
+    # the title 10 (the word in the work, no title) = 65 of 70: 93. Person 2: 40 of 70.
+    # Person 1: the word only in the summary, half the keywords: 10 of 70.
     assert [(h.name, h.match.total) for h in page.items if h.match] == [
-        ("Person 3", 71),
+        ("Person 3", 93),
         ("Person 2", 57),
         ("Person 1", 14),
     ]

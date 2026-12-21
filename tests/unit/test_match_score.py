@@ -88,12 +88,35 @@ def test_the_current_title_counts_most() -> None:
     asked = Asked(words=["sre"])
     clauses = score_clauses(asked)
     now, before, older = (text("sre", w).key for w in list(TextWhere)[2:])
+    work = text("sre", TextWhere.WORK).key
     assert [c.points for c in clauses if c.part == "title"] == pytest.approx(
-        [100 * 20 / 30 * r for r in (1.0, 0.7, 0.5)]
+        [100 * 10 / 30 * r for r in (1.0, 0.7, 0.5, 0.5)]
     )
-    for hits, title in (({now}, 100), ({before}, 70), ({older}, 50), ({now, older}, 100)):
+    cases = (({now}, 100), ({before}, 70), ({older}, 50), ({now, older}, 100), ({work}, 50))
+    for hits, title in cases:
         match = explain(asked, clauses, row(1, titles=titles), hits)
         assert match and match.title == title
+
+
+@pytest.mark.parametrize(
+    ("where", "total"),
+    [
+        ({TextWhere.WORK, TextWhere.ANYWHERE, TextWhere.TITLE_NOW}, 100),
+        ({TextWhere.WORK, TextWhere.ANYWHERE}, 83),  # built one, never held the title
+        ({TextWhere.ANYWHERE}, 33),  # only listed, not seen in the work
+        (set(), 0),
+    ],
+)
+def test_a_searched_word_counts_most_in_the_work_and_the_title_is_a_bonus(
+    where: set[TextWhere], total: int
+) -> None:
+    match = score(Asked(words=["monolith"]), {text("monolith", w).key for w in where})
+    assert match is not None and match.total == total
+
+
+def test_seniority_words_get_no_title_credit_from_the_work() -> None:
+    clauses = score_clauses(Asked(title_words=["senior"]))
+    assert TextWhere.WORK not in {t.where for c in clauses for t in c.must}
 
 
 def test_exact_titles_and_title_categories() -> None:
@@ -193,5 +216,5 @@ def test_nice_to_haves_are_a_smaller_bonus_and_never_missing() -> None:
     required_only = score(asked, evidenced_skills=["aws"], skills=["aws"])
     assert required_only and required_only.preferred == 0
     assert required_only.missing == ["fintech"]  # Kafka is not missing
-    # Of skills 40, title 20 (the word), keywords 10 and nice-to-haves 10: a quarter of skills.
+    # Of skills 40, title 10 (the word), keywords 20 and nice-to-haves 10: a quarter of skills.
     assert (required_only.total, both.total) == (50, round(100 * 50 / 80))
