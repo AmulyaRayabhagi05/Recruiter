@@ -100,11 +100,12 @@ def read_phrases(text: str) -> Phrases:
     return Phrases(text, low, high, level, band, title_words)
 
 
-def place_candidates(text: str) -> list[str]:
-    """What might be a place after "in" / "near": the next 1..MAX_PLACE_WORDS words,
-    longest first. "python in austin texas" -> ["austin texas", "austin"]."""
+def place_candidates(text: str, markers: re.Pattern[str] = _PLACE_MARKER) -> list[str]:
+    """What might be a place after "in" / "near" (or other `markers`): the next
+    1..MAX_PLACE_WORDS words, longest first. "python in austin texas" -> ["austin texas",
+    "austin"]."""
     candidates: list[str] = []
-    for marker in _PLACE_MARKER.finditer(text):
+    for marker in markers.finditer(text):
         words = text[marker.end() :].split()[:MAX_PLACE_WORDS]
         candidates += [" ".join(words[:n]) for n in range(len(words), 0, -1)]
     return list(dict.fromkeys(candidates))

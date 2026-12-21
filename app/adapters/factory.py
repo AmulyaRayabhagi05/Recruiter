@@ -6,6 +6,7 @@ import os
 from app.adapters.fastembed_embedder import FastEmbedEmbedder
 from app.adapters.groq_client import GroqChat
 from app.adapters.groq_extractor import GroqExtractor
+from app.adapters.groq_jd_reader import GroqJdReader
 from app.adapters.groq_skill_proposer import GroqSkillProposer
 from app.adapters.hash_embedder import HashEmbedder
 from app.adapters.heuristic_extractor import HeuristicExtractor
@@ -16,6 +17,7 @@ from app.core.config import EmbedderKind, ExtractorKind, FileStoreKind, Settings
 from app.interfaces.embedder import Embedder
 from app.interfaces.extractor import Extractor
 from app.interfaces.file_store import FileStore
+from app.interfaces.jd_reader import JdReader
 from app.interfaces.skill_proposer import SkillProposer
 
 
@@ -50,6 +52,13 @@ def build_skill_proposer(s: Settings) -> SkillProposer:
     if s.extractor is ExtractorKind.GROQ:
         return GroqSkillProposer(_groq(s))
     return NullSkillProposer()
+
+
+def build_jd_reader(s: Settings) -> JdReader | None:
+    # Follows EXTRACTOR like the proposer. None: the rules read job descriptions alone.
+    if s.extractor is ExtractorKind.GROQ:
+        return GroqJdReader(_groq(s))
+    return None
 
 
 def build_embedder(s: Settings) -> Embedder:

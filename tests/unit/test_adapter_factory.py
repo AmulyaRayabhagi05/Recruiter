@@ -6,10 +6,12 @@ from app.adapters.factory import (
     build_embedder,
     build_extractor,
     build_file_store,
+    build_jd_reader,
     build_skill_proposer,
 )
 from app.adapters.fastembed_embedder import FastEmbedEmbedder
 from app.adapters.groq_extractor import GroqExtractor
+from app.adapters.groq_jd_reader import GroqJdReader
 from app.adapters.groq_skill_proposer import GroqSkillProposer
 from app.adapters.hash_embedder import HashEmbedder
 from app.adapters.heuristic_extractor import HeuristicExtractor
@@ -25,6 +27,7 @@ def test_offline_defaults() -> None:
     assert isinstance(build_extractor(s), HeuristicExtractor)
     assert isinstance(build_embedder(s), HashEmbedder)
     assert isinstance(build_skill_proposer(s), NullSkillProposer)
+    assert build_jd_reader(s) is None
 
 
 def test_cloud_providers(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -46,3 +49,4 @@ def test_cloud_providers(monkeypatch: pytest.MonkeyPatch) -> None:
     assert isinstance(embedder, FastEmbedEmbedder)
     assert embedder._threads == min(4, os.cpu_count() or 1)
     assert isinstance(build_skill_proposer(s), GroqSkillProposer)
+    assert isinstance(build_jd_reader(s), GroqJdReader)
