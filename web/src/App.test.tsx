@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import { App } from "./App";
 import { ApiError, fileUrl, getResume, looksLikeId } from "./api";
@@ -128,6 +129,9 @@ describe("search page", () => {
   });
 
   it("pages through results with numbers, Previous and Next", async () => {
+    // As newer Chrome does: scrollIntoView returns a promise (it once crashed page 2).
+    const scroll = vi.fn(() => Promise.resolve());
+    Element.prototype.scrollIntoView = scroll as unknown as Element["scrollIntoView"];
     // Eight pages of one person each; page n's cursor is "c<n>". Page 6 fails once.
     let failed = false;
     const calls = renderAt("/?q=python", {
@@ -168,6 +172,8 @@ describe("search page", () => {
     expect(await screen.findByRole("button", { name: /Person 1/ })).toBeInTheDocument();
     expect(calls.length).toBe(before);
     expect(calls.some((c) => (c.body as { cursor?: string } | undefined)?.cursor === "c2")).toBe(true);
+    expect(scroll).toHaveBeenCalled();
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
   });
 
   it("hides the match % for a keyword search without a skill", async () => {
