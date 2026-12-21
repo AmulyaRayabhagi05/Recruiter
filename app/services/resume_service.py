@@ -4,6 +4,7 @@ import base64
 import binascii
 import logging
 from datetime import datetime
+from typing import Protocol
 
 from app.core.errors import InputValidationError, NotFoundError
 from app.core.limits import MAX_PAGE_SIZE
@@ -57,7 +58,17 @@ class ResumeService:
         return ResumePage(items=items, next_cursor=next_cursor)
 
 
-def encode_cursor(last: Resume) -> str:
+class Keyed(Protocol):
+    """Anything paged newest first by (updated_at, id): resumes and job postings."""
+
+    @property
+    def id(self) -> str: ...
+
+    @property
+    def updated_at(self) -> datetime: ...
+
+
+def encode_cursor(last: Keyed) -> str:
     """Opaque to clients: base64 of "<updated_at iso>|<id>" of the last item returned."""
     raw = f"{last.updated_at.isoformat()}|{last.id}"
     return base64.urlsafe_b64encode(raw.encode()).decode()

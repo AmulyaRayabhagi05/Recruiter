@@ -20,6 +20,7 @@ RESUMES = "resumes"
 INGEST_JOBS = "ingest_jobs"
 SKILLS = "skills"
 KB_CANDIDATES = "kb_candidates"
+JOB_POSTINGS = "job_postings"
 KB_SYNONYMS = "kb_synonyms"  # Atlas Search synonym source (used by keyword search)
 
 
