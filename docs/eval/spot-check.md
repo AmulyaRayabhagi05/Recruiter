@@ -6,118 +6,118 @@ For each query, mark the **You** column ✓ (a recruiter would want this resume 
 
 | # | Match | Current title | Years | Location | Skills | Label | You |
 |---|---|---|---|---|---|---|---|
-| 1 | 94% | Frontend Developer | 3.7 | Austin, TX | python, sql, go, scala | ✓ | |
-| 2 | 93% | Frontend Developer | 2.2 | New York, NY | python, rest-api, pandas, ruby, ansible | ✓ | |
-| 3 | 91% | Frontend Developer | 5.3 | Chicago, IL | nlp, python, pytest, go, dynamodb, excel | ✓ | |
-| 4 | 91% | Frontend Developer | 2.5 | Chicago, IL | python, hadoop, nlp, django | ✓ | |
-| 5 | 91% | Frontend Developer | 9.2 | New York, NY | python, bash, mongodb, jenkins, excel, kafka | ✓ | |
-| 6 | 91% | Frontend Developer | 11.8 | Remote | python, tensorflow, aws | ✓ | |
-| 7 | 90% | Frontend Developer | 8.1 | Denver, CO | css, python, rest-api, bash, ansible | ✓ | |
-| 8 | 90% | Frontend Developer | 2.9 | Chicago, IL | sql-server, git, python | ✓ | |
-| 9 | 90% | Frontend Developer | 5.1 | Seattle, WA | python, spring, elasticsearch, nlp, gcp, pytorch | ✓ | |
-| 10 | 90% | Frontend Developer | 8.4 | Austin, TX | python, aws-s3, rest-api, react, fastapi, tensorflow | ✓ | |
+| 1 | 82% | Software Engineer | 3.7 | Chicago, IL | python, postgresql, redis, docker, nodejs | ✓ | |
+| 2 | 82% | Software Engineer | 4.7 | Remote | python, postgresql, kubernetes, aws | ✓ | |
+| 3 | 81% | Software Engineer | 4.0 | Denver, CO | python, postgresql, redis, docker, kubernetes, nodejs | ✓ | |
+| 4 | 81% | Software Engineer | 4.0 | Denver, CO | python, redis, docker, graphql | ✓ | |
+| 5 | 80% | Lead Software Engineer | 11.1 | Remote | python, redis, react, go | ✓ | |
+| 6 | 80% | Software Engineer | 4.8 | Austin, TX | python, postgresql, react, java, git | ✓ | |
+| 7 | 80% | Lead Software Engineer | 10.4 | Chicago, IL | python, redis, typescript, git | ✓ | |
+| 8 | 79% | Lead Software Engineer | 9.1 | Denver, CO | python, redis, aws, rest-api, postgresql | ✓ | |
+| 9 | 79% | Senior Software Engineer | 6.5 | Dallas, TX | python, postgresql, typescript, git | ✓ | |
+| 10 | 79% | Senior Software Engineer | 6.3 | Denver, CO | python, redis, typescript, git | ✓ | |
 
-## `aws certified devops engineer` (precision@10 0.9)
-
-| # | Match | Current title | Years | Location | Skills | Label | You |
-|---|---|---|---|---|---|---|---|
-| 1 | 84% | DevOps Engineer | 6.7 | Chicago, IL | docker, aws, react, sql, java, aws-s3 | ✓ | |
-| 2 | 84% | DevOps Engineer | 8.0 | Austin, TX | aws, git, r, kafka, jenkins | ✓ | |
-| 3 | 81% | DevOps Engineer | 6.3 | Denver, CO | git, cypress, llm, aws-s3, aws, selenium | ✓ | |
-| 4 | 80% | DevOps Engineer | 13.7 | Austin, TX | github-actions, tableau, aws | ✓ | |
-| 5 | 77% | DevOps Engineer | 9.8 | Austin, TX | aws, sql-server, salesforce | ✓ | |
-| 6 | 77% | DevOps Engineer | 7.0 | Austin, TX | aws, dynamodb, deep-learning, graphql, ios, pytorch | ✓ | |
-| 7 | 77% | DevOps Engineer | 5.9 | Seattle, WA | aws, penetration-testing, machine-learning, scikit-learn, cypress, aws-lambda | ✓ | |
-| 8 | 75% | Backend Engineer | 10.1 | Chicago, IL | dbt, aws, jenkins, react-native, csharp | ✗ | |
-| 9 | 75% | DevOps Engineer | 10.3 | Dallas, TX | aws, sap, fastapi, aws-s3 | ✓ | |
-| 10 | 75% | DevOps Engineer | 8.2 | Denver, CO | cypress, aws, r, ansible, aws-ec2 | ✓ | |
-
-## `machine learning data scientist` (precision@10 0.8)
+## `aws certified devops engineer` (precision@10 1.0)
 
 | # | Match | Current title | Years | Location | Skills | Label | You |
 |---|---|---|---|---|---|---|---|
-| 1 | 78% | Data Scientist | 1.8 | Remote | machine-learning, kubernetes, ansible, bigquery | ✓ | |
-| 2 | 77% | Data Scientist | 4.5 | Remote | machine-learning, siem, hadoop, r, salesforce, selenium | ✓ | |
-| 3 | 76% | Data Scientist | 1.4 | Remote | machine-learning, kafka, sql | ✓ | |
-| 4 | 75% | Cloud Architect | 7.3 | Dallas, TX | kafka, spark, machine-learning, rust, etl | ✗ | |
-| 5 | 75% | Data Scientist | 7.1 | Seattle, WA | machine-learning, css, siem, cplusplus, etl, vue | ✓ | |
-| 6 | 75% | Data Scientist | 8.8 | Chicago, IL | machine-learning, flutter, android, jira, spark | ✓ | |
-| 7 | 75% | Data Scientist | 9.8 | Denver, CO | scala, docker, machine-learning, etl, rust | ✓ | |
-| 8 | 74% | Data Scientist | 2.8 | New York, NY | typescript, etl, machine-learning | ✓ | |
-| 9 | 74% | Data Scientist | 1.5 | Austin, TX | bigquery, airflow, machine-learning, pytest, html | ✓ | |
-| 10 | 72% | Data Engineer | 8.2 | Dallas, TX | pandas, machine-learning, etl | ✗ | |
+| 1 | 100% | DevOps Engineer | 2.2 | Denver, CO | docker, terraform, github-actions, aws, azure, gcp | ✓ | |
+| 2 | 100% | DevOps Engineer | 3.8 | Remote | kubernetes, terraform, github-actions, aws, ansible, ci-cd | ✓ | |
+| 3 | 98% | DevOps Engineer | 4.3 | Denver, CO | docker, terraform, github-actions, aws, gcp, jenkins | ✓ | |
+| 4 | 98% | DevOps Engineer | 2.2 | Remote | docker, ansible, ci-cd, aws, jenkins, gcp | ✓ | |
+| 5 | 98% | DevOps Engineer | 4.2 | Austin, TX | docker, terraform, jenkins, aws, linux, ansible | ✓ | |
+| 6 | 97% | DevOps Engineer | 3.2 | Austin, TX | kubernetes, ansible, jenkins, aws, gcp, ci-cd | ✓ | |
+| 7 | 97% | Senior DevOps Engineer | 5.2 | Austin, TX | docker, ansible, github-actions, aws, python, jenkins | ✓ | |
+| 8 | 97% | DevOps Engineer | 4.7 | Seattle, WA | kubernetes, terraform, github-actions, aws, bash, ci-cd | ✓ | |
+| 9 | 97% | DevOps Engineer | 4.2 | New York, NY | kubernetes, terraform, github-actions, azure, bash, aws | ✓ | |
+| 10 | 97% | Senior DevOps Engineer | 6.1 | Dallas, TX | docker, ansible, github-actions, aws, linux, ci-cd | ✓ | |
 
-## `junior frontend developer` (precision@10 0.7)
-
-| # | Match | Current title | Years | Location | Skills | Label | You |
-|---|---|---|---|---|---|---|---|
-| 1 | 60% | Frontend Developer | 13.0 | New York, NY | typescript, angular, react-native, oracle-db, redshift, pytorch | ✗ | |
-| 2 | 57% | Frontend Developer | 1.2 | Chicago, IL | html, terraform, redshift, android, postgresql, react-native | ✓ | |
-| 3 | 57% | Frontend Developer | 1.4 | Denver, CO | nodejs, git, html, c, excel | ✓ | |
-| 4 | 56% | DevOps Engineer | 4.3 | Remote | vue, angular, react, android, nlp, swift | ✗ | |
-| 5 | 56% | Data Engineer | 13.5 | Denver, CO | elasticsearch, react, graphql, react-native, angular | ✗ | |
-| 6 | 56% | Frontend Developer | 1.4 | Remote | angular, kafka, php, scikit-learn, junit, linux | ✓ | |
-| 7 | 56% | Frontend Developer | 1.1 | Remote | flutter, ruby, terraform, html, ansible | ✓ | |
-| 8 | 55% | Frontend Developer | 1.8 | Chicago, IL | html, jira, elasticsearch, dynamodb | ✓ | |
-| 9 | 54% | Frontend Developer | 1.1 | Chicago, IL | jenkins, spring, react | ✓ | |
-| 10 | 54% | Frontend Developer | 1.6 | Austin, TX | excel, junit, react-native, graphql, scala | ✓ | |
-
-## `lead backend engineer` (precision@10 0.0)
+## `machine learning data scientist` (precision@10 1.0)
 
 | # | Match | Current title | Years | Location | Skills | Label | You |
 |---|---|---|---|---|---|---|---|
-| 1 | 76% | DevOps Engineer | 14.4 | Austin, TX | graphql, dbt, php, dotnet, figma, azure | ✗ | |
-| 2 | 72% | Data Engineer | 11.8 | Chicago, IL | power-bi, php, fastapi, dotnet, pandas | ✗ | |
-| 3 | 72% | Data Engineer | 10.9 | New York, NY | linux, graphql, dotnet, python, dbt, microservices | ✗ | |
-| 4 | 72% | DevOps Engineer | 8.2 | New York, NY | microservices, graphql, django, jira | ✗ | |
-| 5 | 72% | DevOps Engineer | 10.0 | Remote | microservices, dotnet, vue, rest-api | ✗ | |
-| 6 | 72% | Software Engineer | 10.8 | Dallas, TX | rest-api, flask, microservices, deep-learning, jira, penetration-testing | ✗ | |
-| 7 | 72% | Product Manager | 9.5 | Denver, CO | nodejs, flask, spark, linux, php, vue | ✗ | |
-| 8 | 72% | Software Engineer | 8.9 | Chicago, IL | fastapi, dotnet, sql, rest-api, dynamodb, pytorch | ✗ | |
-| 9 | 72% | Data Engineer | 11.9 | Austin, TX | dotnet, aws-lambda, aws-s3, microservices, rest-api, machine-learning | ✗ | |
-| 10 | 72% | DevOps Engineer | 9.4 | Chicago, IL | git, redshift, graphql, microservices, nodejs, ansible | ✗ | |
+| 1 | 92% | Data Scientist | 5.0 | Austin, TX | r, scikit-learn, machine-learning, pytorch, nlp | ✓ | |
+| 2 | 91% | Data Scientist | 3.0 | Chicago, IL | r, scikit-learn, machine-learning, tableau, spark | ✓ | |
+| 3 | 91% | Data Scientist | 4.6 | Seattle, WA | r, pytorch, machine-learning, tableau, pandas, tensorflow | ✓ | |
+| 4 | 91% | Data Scientist | 2.5 | New York, NY | r, scikit-learn, machine-learning, pandas, sql | ✓ | |
+| 5 | 91% | Data Scientist | 3.1 | Seattle, WA | python, tensorflow, machine-learning, spark, pandas, pytorch | ✓ | |
+| 6 | 91% | Data Scientist | 3.5 | Denver, CO | r, tensorflow, machine-learning, nlp, pytorch, scikit-learn | ✓ | |
+| 7 | 90% | Data Scientist | 4.4 | Seattle, WA | r, scikit-learn, machine-learning, spark, sql, pytorch | ✓ | |
+| 8 | 90% | Data Scientist | 4.7 | Remote | r, scikit-learn, machine-learning, tableau, python, spark | ✓ | |
+| 9 | 90% | Data Scientist | 3.1 | Denver, CO | python, tensorflow, machine-learning, spark, tableau, deep-learning | ✓ | |
+| 10 | 90% | Data Scientist | 3.7 | Austin, TX | r, tensorflow, machine-learning, sql, scikit-learn, nlp | ✓ | |
 
-## `cloud architect in seattle` (precision@10 0.8)
-
-| # | Match | Current title | Years | Location | Skills | Label | You |
-|---|---|---|---|---|---|---|---|
-| 1 | 75% | Cloud Architect | 5.1 | Seattle, WA | tensorflow, bigquery, hadoop, dynamodb, bash, nlp | ✓ | |
-| 2 | 74% | Cloud Architect | 13.6 | Seattle, WA | dynamodb, gcp, linux | ✓ | |
-| 3 | 73% | Cloud Architect | 10.5 | Seattle, WA | azure, penetration-testing, java, scikit-learn, aws-lambda | ✓ | |
-| 4 | 70% | Cloud Architect | 9.1 | Seattle, WA | gcp, airflow, aws | ✓ | |
-| 5 | 70% | Cloud Architect | 11.6 | Seattle, WA | ruby, css, snowflake, bigquery, aws-s3, java | ✓ | |
-| 6 | 70% | Cloud Architect | 8.4 | Seattle, WA | azure, elasticsearch, dynamodb | ✓ | |
-| 7 | 70% | Cloud Architect | 9.9 | Seattle, WA | aws-ec2, sql-server, dynamodb | ✓ | |
-| 8 | 65% | Cloud Architect | 3.7 | Seattle, WA | bigquery, ruby, aws, deep-learning, ansible, elasticsearch | ✓ | |
-| 9 | 63% | QA Engineer | 11.1 | Seattle, WA | kubernetes, flutter, ci-cd, bigquery, linux | ✗ | |
-| 10 | 63% | Product Manager | 5.3 | Seattle, WA | selenium, angular, aws-ec2, aws-lambda | ✗ | |
-
-## `devops engineer in denver` (precision@10 0.5)
+## `junior frontend developer` (precision@10 1.0)
 
 | # | Match | Current title | Years | Location | Skills | Label | You |
 |---|---|---|---|---|---|---|---|
-| 1 | 74% | QA Engineer | 8.7 | Denver, CO | aws-ec2, github-actions, kubernetes, go, css, ci-cd | ✗ | |
-| 2 | 74% | QA Engineer | 15.4 | Denver, CO | ios, docker, jenkins, git, aws | ✗ | |
-| 3 | 74% | Backend Engineer | 6.1 | Denver, CO | docker, ci-cd, aws-lambda, ansible, rest-api, kafka | ✗ | |
-| 4 | 73% | DevOps Engineer | 4.0 | Denver, CO | docker, terraform, microservices, nlp, sql-server | ✓ | |
-| 5 | 70% | Product Manager | 4.8 | Denver, CO | terraform, github-actions, go, kubernetes | ✗ | |
-| 6 | 70% | DevOps Engineer | 10.5 | Denver, CO | ci-cd, ansible, jira, linux, ruby | ✓ | |
-| 7 | 70% | DevOps Engineer | 6.1 | Denver, CO | kotlin, ansible, scikit-learn, docker | ✓ | |
-| 8 | 70% | DevOps Engineer | 9.3 | Denver, CO | kubernetes, jenkins, scikit-learn, bash, fastapi | ✓ | |
-| 9 | 64% | DevOps Engineer | 4.7 | Denver, CO | kubernetes, hadoop, siem, penetration-testing | ✓ | |
-| 10 | 63% | Data Scientist | 8.0 | Denver, CO | penetration-testing, mongodb, terraform, docker, power-bi, spark | ✗ | |
+| 1 | 100% | Junior Frontend Developer | 1.3 | Seattle, WA | vue, nodejs, css, angular, html, graphql | ✓ | |
+| 2 | 100% | Junior Frontend Developer | 1.2 | Remote | angular, javascript, css, react, typescript, nodejs | ✓ | |
+| 3 | 100% | Junior Frontend Developer | 1.2 | Dallas, TX | vue, nodejs, html, cypress, react, css | ✓ | |
+| 4 | 99% | Junior Frontend Developer | 2.0 | Dallas, TX | react, javascript, css, cypress, figma, nodejs | ✓ | |
+| 5 | 99% | Junior Frontend Developer | 1.8 | New York, NY | react, javascript, html, typescript, nodejs, css | ✓ | |
+| 6 | 99% | Junior Frontend Developer | 1.0 | Remote | vue, javascript, css, react, html, angular | ✓ | |
+| 7 | 99% | Junior Frontend Developer | 2.0 | Seattle, WA | angular, nodejs, css, typescript, html, figma | ✓ | |
+| 8 | 99% | Junior Frontend Developer | 2.0 | New York, NY | angular, nodejs, html, cypress, javascript, css | ✓ | |
+| 9 | 99% | Junior Frontend Developer | 2.0 | Dallas, TX | vue, typescript, css, javascript, cypress, nodejs | ✓ | |
+| 10 | 98% | Junior Frontend Developer | 2.0 | Seattle, WA | react, nodejs, html, vue, graphql, cypress | ✓ | |
+
+## `lead backend engineer` (precision@10 1.0)
+
+| # | Match | Current title | Years | Location | Skills | Label | You |
+|---|---|---|---|---|---|---|---|
+| 1 | 100% | Lead Backend Engineer | 10.9 | Dallas, TX | java, redis, microservices, nodejs, django | ✓ | |
+| 2 | 100% | Lead Backend Engineer | 10.5 | Denver, CO | java, mysql, microservices, rest-api, python, nodejs | ✓ | |
+| 3 | 100% | Lead Backend Engineer | 12.6 | Austin, TX | nodejs, redis, microservices, django, spring | ✓ | |
+| 4 | 99% | Lead Backend Engineer | 12.8 | Denver, CO | nodejs, postgresql, rest-api, java, mongodb, redis | ✓ | |
+| 5 | 99% | Lead Backend Engineer | 12.8 | Austin, TX | java, mysql, microservices, graphql, aws, go | ✓ | |
+| 6 | 98% | Lead Backend Engineer | 10.3 | Denver, CO | java, mysql, graphql, aws, fastapi | ✓ | |
+| 7 | 98% | Lead Backend Engineer | 10.3 | Dallas, TX | nodejs, mysql, microservices, redis, fastapi, kafka | ✓ | |
+| 8 | 97% | Lead Backend Engineer | 14.3 | Dallas, TX | java, redis, graphql, spring, go | ✓ | |
+| 9 | 97% | Lead Backend Engineer | 13.2 | New York, NY | go, mysql, microservices, java, rest-api, docker | ✓ | |
+| 10 | 97% | Lead Backend Engineer | 12.6 | Denver, CO | java, redis, microservices, postgresql, go | ✓ | |
+
+## `cloud architect in seattle` (precision@10 1.0)
+
+| # | Match | Current title | Years | Location | Skills | Label | You |
+|---|---|---|---|---|---|---|---|
+| 1 | 96% | Cloud Architect | 4.8 | Seattle, WA | azure, terraform, dynamodb, microservices, aws-s3, docker | ✓ | |
+| 2 | 93% | Cloud Architect | 3.4 | Seattle, WA | gcp, terraform, aws-lambda, azure, docker | ✓ | |
+| 3 | 92% | Cloud Architect | 4.0 | Seattle, WA | aws, terraform, aws-lambda, azure, docker | ✓ | |
+| 4 | 91% | Cloud Architect | 3.0 | Seattle, WA | gcp, terraform, dynamodb, azure, microservices, aws-lambda | ✓ | |
+| 5 | 91% | Cloud Architect | 2.2 | Seattle, WA | gcp, terraform, aws-ec2, kubernetes, aws, dynamodb | ✓ | |
+| 6 | 91% | Cloud Architect | 2.3 | Seattle, WA | gcp, terraform, aws-ec2, dynamodb, aws, aws-s3 | ✓ | |
+| 7 | 91% | Cloud Architect | 4.0 | Seattle, WA | azure, terraform, aws-s3, dynamodb, kubernetes, aws | ✓ | |
+| 8 | 91% | Cloud Architect | 3.4 | Seattle, WA | gcp, terraform, aws-ec2, aws-s3, microservices, kubernetes | ✓ | |
+| 9 | 91% | Cloud Architect | 3.3 | Seattle, WA | gcp, terraform, aws-ec2, aws-lambda, aws-s3, aws | ✓ | |
+| 10 | 90% | Lead Cloud Architect | 10.8 | Seattle, WA | aws, terraform, dynamodb, gcp, aws-s3 | ✓ | |
+
+## `devops engineer in denver` (precision@10 1.0)
+
+| # | Match | Current title | Years | Location | Skills | Label | You |
+|---|---|---|---|---|---|---|---|
+| 1 | 97% | DevOps Engineer | 4.4 | Denver, CO | docker, terraform, jenkins, azure, ansible, kubernetes | ✓ | |
+| 2 | 95% | DevOps Engineer | 4.3 | Denver, CO | docker, terraform, github-actions, aws, gcp, jenkins | ✓ | |
+| 3 | 95% | DevOps Engineer | 3.9 | Denver, CO | docker, terraform, jenkins, aws, gcp, linux | ✓ | |
+| 4 | 94% | DevOps Engineer | 4.6 | Denver, CO | docker, ansible, jenkins, aws, bash, gcp | ✓ | |
+| 5 | 94% | DevOps Engineer | 3.6 | Denver, CO | kubernetes, terraform, github-actions, gcp, ansible, linux | ✓ | |
+| 6 | 93% | DevOps Engineer | 3.0 | Denver, CO | kubernetes, terraform, jenkins, gcp, azure, linux | ✓ | |
+| 7 | 93% | DevOps Engineer | 2.4 | Denver, CO | kubernetes, terraform, ci-cd, aws, bash, linux | ✓ | |
+| 8 | 92% | DevOps Engineer | 3.2 | Denver, CO | kubernetes, ansible, github-actions, azure, linux, ci-cd | ✓ | |
+| 9 | 91% | DevOps Engineer | 3.6 | Denver, CO | kubernetes, ansible, ci-cd, gcp, bash, terraform | ✓ | |
+| 10 | 91% | DevOps Engineer | 4.8 | Denver, CO | kubernetes, terraform, jenkins, aws, docker, bash | ✓ | |
 
 ## `mid level qa engineer` (precision@10 1.0)
 
 | # | Match | Current title | Years | Location | Skills | Label | You |
 |---|---|---|---|---|---|---|---|
-| 1 | 79% | QA Engineer | 3.2 | Seattle, WA | junit, scikit-learn, git, mongodb, rust | ✓ | |
-| 2 | 78% | QA Engineer | 3.7 | Austin, TX | r, bash, dynamodb, junit, ci-cd, jenkins | ✓ | |
-| 3 | 78% | QA Engineer | 2.0 | Remote | junit, agile, spark | ✓ | |
-| 4 | 78% | QA Engineer | 3.7 | Dallas, TX | sql, postgresql, microservices, azure | ✓ | |
-| 5 | 78% | QA Engineer | 5.0 | Dallas, TX | sql-server, java, bash | ✓ | |
-| 6 | 78% | QA Engineer | 2.4 | Denver, CO | airflow, spark, junit, sql | ✓ | |
-| 7 | 78% | QA Engineer | 3.4 | New York, NY | azure, bash, postgresql, sql, penetration-testing, airflow | ✓ | |
-| 8 | 77% | QA Engineer | 2.0 | Dallas, TX | angular, microservices, linux, javascript, penetration-testing, spring | ✓ | |
-| 9 | 77% | QA Engineer | 3.2 | Denver, CO | selenium, c, python | ✓ | |
-| 10 | 77% | QA Engineer | 3.3 | New York, NY | swift, power-bi, junit, scala, siem | ✓ | |
+| 1 | 81% | QA Engineer | 4.1 | Dallas, TX | junit, java, javascript, python, selenium, pytest | ✓ | |
+| 2 | 80% | QA Engineer | 4.5 | Chicago, IL | junit, java, jira, pytest, rest-api, cypress | ✓ | |
+| 3 | 79% | QA Engineer | 3.3 | Denver, CO | junit, python, jira, cypress, rest-api, javascript | ✓ | |
+| 4 | 79% | QA Engineer | 2.4 | Dallas, TX | junit, python, selenium, jira, cypress, javascript | ✓ | |
+| 5 | 78% | QA Engineer | 3.5 | Dallas, TX | selenium, python, rest-api, junit, cypress | ✓ | |
+| 6 | 78% | QA Engineer | 2.3 | New York, NY | junit, java, javascript, pytest | ✓ | |
+| 7 | 78% | QA Engineer | 4.9 | New York, NY | selenium, java, cypress, junit, pytest, ci-cd | ✓ | |
+| 8 | 78% | QA Engineer | 4.2 | New York, NY | junit, java, ci-cd, jira, javascript | ✓ | |
+| 9 | 78% | QA Engineer | 2.9 | Chicago, IL | junit, python, jira, rest-api, java, ci-cd | ✓ | |
+| 10 | 78% | QA Engineer | 5.0 | Chicago, IL | junit, javascript, rest-api, cypress, python | ✓ | |
