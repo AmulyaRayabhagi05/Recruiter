@@ -34,8 +34,12 @@ export function ResultList({
   const preview = useLoad(selected?.id ?? null, () => getResume(selected!.id));
   const current = preview.data?.id === selected?.id ? preview.data : null;
   const list = useRef<HTMLElement>(null);
-  // A new page starts at its top, not where the last one was scrolled to.
-  useEffect(() => list.current?.scrollIntoView?.({ block: "start", behavior: "smooth" }), [pager.page]);
+  // A new page starts at its top, not where the last one was scrolled to. In braces, so
+  // nothing is returned: newer browsers return a promise from scrollIntoView, and React
+  // calls whatever an effect returns as its cleanup (that crashed page 2).
+  useEffect(() => {
+    list.current?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+  }, [pager.page]);
   return (
     <div className={`split ${selected ? "open" : ""}`}>
       <section className="card list" aria-label="Results" ref={list}>
