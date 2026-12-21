@@ -31,7 +31,8 @@ DUPLICATE_MIN_LINES = 6
 # Search quality (Phase 8). Measured on the full set by scripts.benchmark and
 # scripts.relevance_eval and committed in docs/eval/results.json; see scripts/results.py
 # for why the gate reads the last measurement instead of measuring.
-LATENCY_P95_MS = {"id": 50, "keyword": 150, "nlp_new": 300, "similar": 300}
+# Job matching asks far more than a query (decision 010) and runs once per edit.
+LATENCY_P95_MS = {"id": 50, "keyword": 150, "nlp_new": 300, "similar": 300, "job": 400}
 PRECISION_MIN = 0.8
 MEASURED_MIN_RESUMES = 10_000
 

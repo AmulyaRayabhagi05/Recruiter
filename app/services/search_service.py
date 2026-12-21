@@ -460,8 +460,10 @@ class SearchService:
         Raises like `keyword`."""
         started = time.perf_counter()
         r = request.requirements
-        known = await self._kb.lookup([*r.skills, *r.nice_to_have, *r.certifications])
-        title_skills = (await self._kb.read_query(r.title))[0] if r.title else []
+        known, (title_skills, _) = await asyncio.gather(
+            self._kb.lookup([*r.skills, *r.nice_to_have, *r.certifications]),
+            self._kb.read_query(r.title or ""),
+        )
         asked = job_asked(r, known, title_skills, term_key(r.title or "").split())
         plan = job_plan(r, known)
         names = [c.term for c in [*asked.concepts, *asked.preferred]]
