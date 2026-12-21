@@ -4,7 +4,7 @@
 flowchart TB
     UI["<b>Recruiter UI / API client</b>"]
 
-    subgraph APP["Docker container on Hugging Face Space · FastAPI"]
+    subgraph APP["Docker container on Render (free web service) · FastAPI + the React UI"]
         direction TB
         API["<b>API gateway</b><br/>/api/v1 · auth · limits · JSON logs"]
 
@@ -16,7 +16,7 @@ flowchart TB
             KWS["<b>Keyword</b><br/>BM25 · synonyms · facets"]
             NLP["<b>NLP / intent</b><br/>vector + keyword → RRF"]
             EMB["<b>Embedder</b><br/>bge-small in-process"]
-            CACHE["<b>TTL cache</b>"]
+            CACHE["<b>Suggestions</b><br/>portal terms cached 10 min"]
         end
 
         subgraph INGEST["INGEST PATH · background · ~1–5 s per resume"]
@@ -28,7 +28,7 @@ flowchart TB
         KBS["<b>Knowledge base service</b><br/>AWS → Cloud → Infrastructure"]
     end
 
-    subgraph DATA["MongoDB Atlas M0"]
+    subgraph DATA["MongoDB Atlas M0 (free) · db recruiter"]
         direction LR
         IDX{{"<b>Indexes</b><br/>Atlas Search · Vector HNSW · B-tree"}}
         RES[("<b>resumes</b>")]
@@ -38,9 +38,9 @@ flowchart TB
         SHORT[("<b>shortlists</b>")]
     end
 
-    R2[("<b>Cloudflare R2</b><br/>PDF files")]
-    LLM[["<b>LLM free tier</b><br/>Groq / Gemini"]]
-    GHA[["<b>GitHub Actions</b><br/>CI gate · deploy · KB cron"]]
+    R2[("<b>PDF files</b><br/>container disk · unpacked at build<br/>from a public Hugging Face dataset")]
+    LLM[["<b>Groq LLM free tier</b><br/>reads job descriptions · ingest fields"]]
+    GHA[["<b>GitHub</b><br/>Actions CI gate · push to mock<br/>→ Render auto-deploy"]]
 
     UI -->|HTTPS| API
     API --> SEARCH
@@ -60,6 +60,7 @@ flowchart TB
     KBS --> SK
     SK -->|generate| SYN
     SYN -.-> IDX
+    JD -->|read JD| LLM
     JD -.->|save picks| SHORT
     GHA -.->|deploy| APP
 

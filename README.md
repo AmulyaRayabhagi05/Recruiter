@@ -1,6 +1,6 @@
 # Recruiter: Resume Search Portal
 
-Search about 11k PDF resumes three ways:
+Search about 11k PDF resumes from **one search box**. It decides the kind of search itself (a resume ID opens that resume; anything else is read as plain language, which also covers plain keywords) and suggests completions as you type from the skills, job titles and places the resumes actually hold. Underneath there are three ways to search:
 
 - **Keyword**: exact company / title / skill matches, fuzzy text, synonyms, and category browsing with counts.
 - **NLP / intent**: plain language. "senior python engineer in Austin, 5+ years, AWS certified" turns the years, place and certificate into filters; "senior" and the query's meaning (bge-small embeddings) add to the score. A search for **cloud** also finds a resume that only says **AWS**.
@@ -10,7 +10,9 @@ Every search can be narrowed with filters (skills, category, years of experience
 
 **Bonus:** paste a **job description** to get candidates ranked by match %, with what's missing ("missing: Kubernetes"), and pick them into a shortlist.
 
-> **Status:** Phase 10 (job-description matching): paste a job description, check the requirements read from it, rank candidates and shortlist them per job. Every search type is measured on 11,000 resumes and held to latency and relevance targets by the gate ([report](docs/report.md)). The code arrives phase by phase. See [docs/devlog.md](docs/devlog.md).
+> **Live demo:** a free public copy runs on Render from the `mock` branch (see [Deploy](#deploy)).
+>
+> **Status:** Phase 10 (job-description matching) plus UI polish: one search box that picks the search kind, type-ahead suggestions, checklist filters, and a phone layout. Every search type is measured on 11,000 resumes and held to latency and relevance targets by the gate ([report](docs/report.md)). The code arrives phase by phase. See [docs/devlog.md](docs/devlog.md).
 
 ---
 
@@ -24,7 +26,7 @@ Every search can be narrowed with filters (skills, category, years of experience
 flowchart LR
     UI[UI / API client] -->|HTTPS| API
 
-    subgraph Container["Docker container (FastAPI)"]
+    subgraph Container["Docker container on Render (FastAPI + UI)"]
         API[API /api/v1] --> SRCH[Search service<br/>ID · Keyword · NLP]
         API --> ING[Ingest service]
         API --> KB[Knowledge base]
@@ -32,15 +34,16 @@ flowchart LR
         WRK[Ingest worker] --> EMB
     end
 
-    subgraph Atlas["MongoDB Atlas"]
+    subgraph Atlas["MongoDB Atlas (free M0)"]
         RES[(resumes)]
         SK[(skills KB)]
         IDX{{Search + Vector indexes}}
     end
 
-    ING --> R2[(Cloudflare R2<br/>PDFs)]
+    ING --> FILES[(PDF files<br/>container disk)]
     ING --> WRK
-    WRK --> LLM[[LLM: field extraction]]
+    WRK --> LLM[[Groq LLM: field extraction]]
+    API --> LLM
     WRK --> RES
     WRK --> SK
     SRCH --> IDX
@@ -49,7 +52,7 @@ flowchart LR
 
 </details>
 
-- **Upload:** the PDF is checked by its bytes, stored in R2, and queued. A background worker extracts the text, uses an LLM **once** to turn it into structured fields, maps skills onto the knowledge base, embeds it, and saves it.
+- **Upload:** the PDF is checked by its bytes, stored (local disk; an R2 adapter exists for later), and queued. A background worker extracts the text, uses an LLM **once** to turn it into structured fields, maps skills onto the knowledge base, embeds it, and saves it.
 - **Search:** pure index work (Atlas Search for keywords, Atlas Vector Search for meaning, B-tree indexes for ID and filters). **No LLM in the search path**, which keeps searches around 20–150 ms instead of seconds.
 
 Full design, diagrams, trade-offs and requirements: **[docs/architecture.md](docs/architecture.md)**.
@@ -66,7 +69,8 @@ Full design, diagrams, trade-offs and requirements: **[docs/architecture.md](doc
 | Search service | Keyword, NLP and similar-resume search on one engine query: KB-aware query reading, phrases read as filters (`query_phrases.py`), meaning from an exact vector search, filters, facets, highlights, match % | `app/services/search_service.py`, `app/services/query_phrases.py`, `app/repositories/search_repository.py` |
 | Repositories | The only code that talks to MongoDB | `app/repositories/` |
 | Indexes | Every index, defined once, created at startup | `app/repositories/indexes.py` |
-| Adapters | Outside services behind interfaces: file store (local / R2), extractor (rules / Groq LLM), embedder (hash / fastembed) | `app/adapters/`, `app/interfaces/` |
+| Adapters | Outside services behind interfaces: file store (local / R2), extractor and job-description reader (rules / Groq LLM), embedder (hash / fastembed) | `app/adapters/`, `app/interfaces/` |
+| Suggestions | Type-ahead for the search box: the commonest skills, current titles and locations, read once and cached for 10 minutes | `app/services/suggest_service.py` |
 | Limits | Every cap (page size, upload size, bulk count, retries) | `app/core/limits.py` |
 
 *(Paths are filled in as each phase lands.)*
@@ -78,9 +82,10 @@ Full design, diagrams, trade-offs and requirements: **[docs/architecture.md](doc
 | API | Python 3.12, FastAPI, Pydantic | Async, typed, auto OpenAPI docs |
 | Database + search | MongoDB Atlas (Atlas Search, Vector Search) | One system for documents, BM25, synonyms and vectors. Free M0 tier |
 | Embeddings | fastembed (ONNX, bge-small) | Runs in-process: fast, free, small image |
-| Field extraction | LLM via free tier (Groq / Gemini) | Used at ingest only |
-| File storage | Cloudflare R2 | 10 GB free, no egress fees |
-| Hosting | Docker on Hugging Face Spaces | Free, 16 GB RAM for the model |
+| LLM | Groq free tier | Reads job descriptions and extracts resume fields at ingest. Never per search result; rules + KB take over when it isn't set |
+| UI | React 19 + Vite + TypeScript | Served by the API from `web/dist`; works on phones |
+| File storage | Container disk; PDFs unpacked at build from a public Hugging Face dataset | Free, no bucket account. The R2 adapter is kept for uploads at scale |
+| Hosting | Docker on Render (free web service, `render.yaml`, branch `mock`) | $0, deploys on every push to `mock`. 512 MB / 0.1 CPU and sleeps after 15 idle min (first visit ~1–2 min) |
 | CI | GitHub Actions | Lint, types, tests, coverage, compat gate on every PR |
 
 ## Branches
@@ -99,6 +104,7 @@ Full design, diagrams, trade-offs and requirements: **[docs/architecture.md](doc
 | GET | `/api/v1/resumes/by-external-id/{external_id}` | One resume by your own reference |
 | GET | `/api/v1/resumes?limit=20&cursor=…` | Newest first. `limit` ≤ 100. Follow `next_cursor` for the next page |
 | POST | `/api/v1/search/keyword` | Keyword search. Body: `q`, `filters` (skills, categories, companies, titles, locations, certifications, languages, min/max years), `sort` (`relevance`·`newest`·`experience`), `limit`, `cursor`. Each result: summary card, match % with matched/missing terms, highlights. First page: `total` and facet counts |
+| GET | `/api/v1/search/suggest?q=dat` | Search-box completions from the resumes' skills, current titles and locations, commonest first (up to 8): `text` (the whole query, completed), `kind`, `count` |
 | POST | `/api/v1/search/nlp` | Plain-language search, same body and page as keyword. `understood` shows the years, places, certificates and seniority read from `q`; results add a `meaning` part (15 of 100) |
 | POST | `/api/v1/resumes/{id}/similar` | Resumes like this one (5 by default): skills used at work, years, current title, meaning. Optional body: `filters`, `limit`, `cursor`, `min_match`. Never the resume itself |
 | POST | `/api/v1/jobs/read` | Requirements read from a pasted job description (`text`): title, years, required skills, nice-to-haves, locations, certifications. The LLM reads it when configured, else rules + the KB; `read_by` says which |
@@ -161,8 +167,10 @@ npm run dev        # http://localhost:5173, calls the API on :8000 through a pro
 npm run build      # web/dist, which the API then serves at http://localhost:8000/
 npm run coverage   # tests (also part of python -m scripts.check)
 ```
-Three parts: **Search** (natural language, keywords or resume ID; filter pills; results with
-match % and a side panel for the selected resume), **Resume** (`/resumes/<id>`: the full
+Three parts: **Search** (one box that decides between resume ID and plain-language search,
+with type-ahead suggestions from the portal; checklist filters with counts, where only filters
+with values appear and the ticked ones show as chips below; results with match % and a side panel
+for the selected resume, full screen on phones), **Resume** (`/resumes/<id>`: the full
 profile, match breakdown and the 5 most similar candidates) and **Jobs** (`/jobs`: paste a
 job description, check and edit the requirements read from it as chips, see candidates
 ranked by match %, and shortlist them with notes). Choices: decisions 009 and 010.
@@ -241,8 +249,16 @@ Environment variables only. The full list is in [`.env.example`](.env.example).
 | `WORKER_ENABLED` | `true` | run the ingest worker in the API process |
 
 ### Deploy
-Manual only: GitHub → **Actions → deploy → Run workflow** (staging from `staging`, production from `main`).
-The one-time setup is in [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml).
+**What runs today (free public demo):** [Render](https://render.com) builds the Dockerfile from
+the `mock` branch using the Blueprint in [`render.yaml`](render.yaml), and redeploys on every push to `mock`.
+- **Database:** MongoDB Atlas free M0 cluster, database `recruiter` (a copy of the 11k eval set with vectors and the KB). `MONGODB_URI` is set in the Render dashboard, not in the repo.
+- **PDFs:** downloaded at image build from a public Hugging Face *dataset* (`DEMO_FILES_URL`) and served from the container's disk.
+- **Embedding model:** bge-small is baked into the image, so a cold start doesn't download it.
+- **LLM:** Groq (`GROQ_API_KEY` in the dashboard) reads job descriptions.
+- **Limits:** the free plan sleeps after 15 idle minutes; the first visit after that takes ~1–2 min, then searches take 1–4 s. Uploads are off (`WORKER_ENABLED=false`). Why Render and not Hugging Face Spaces or Cloudflare: [decision 011](docs/decisions/011-free-public-demo.md).
+
+The GitHub Actions workflow ([`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)) for
+`staging`/`main` is kept for a later paid host.
 
 ## Data sources
 

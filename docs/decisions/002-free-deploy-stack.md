@@ -1,6 +1,6 @@
 # 002: Free deploy stack (Docker on Hugging Face Spaces)
 
-**Status:** accepted (2026-12-18)
+**Status:** accepted (2026-12-18); the public demo runs on Render instead, see [011](011-free-public-demo.md) (Docker Spaces now need a paid plan)
 
 ## Decision
 | Piece | Service |
