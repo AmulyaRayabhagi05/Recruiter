@@ -2503,7 +2503,7 @@
           "coverage"
         ],
         "title": "MatchScore",
-        "description": "ATS-style fit. Each part is 0-100, or null when the search didn't ask about it;\n`total` weighs the asked parts (skills 40, title 20, experience 20, keywords 10,\ncertifications 5, other requirements 5), re-weighted to 100. NLP and similar-resume\nsearch add `meaning`, worth 15 of the 100 (the other parts share the remaining 85)."
+        "description": "ATS-style fit. Each part is 0-100, or null when the search didn't ask about it;\n`total` weighs the asked parts (skills 40, keywords 20, experience 20, title 10,\ncertifications 5, other requirements 5, nice-to-haves 10), re-weighted to 100. NLP\nand similar-resume search add `meaning`, worth 15 of the 100 (the other parts share\nthe remaining 85)."
       },
       "MatchVia": {
         "type": "string",

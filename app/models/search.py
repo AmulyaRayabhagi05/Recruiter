@@ -120,9 +120,10 @@ Part = Annotated[int | None, Field(ge=0, le=100)]
 
 class MatchScore(BaseModel):
     """ATS-style fit. Each part is 0-100, or null when the search didn't ask about it;
-    `total` weighs the asked parts (skills 40, title 20, experience 20, keywords 10,
-    certifications 5, other requirements 5), re-weighted to 100. NLP and similar-resume
-    search add `meaning`, worth 15 of the 100 (the other parts share the remaining 85)."""
+    `total` weighs the asked parts (skills 40, keywords 20, experience 20, title 10,
+    certifications 5, other requirements 5, nice-to-haves 10), re-weighted to 100. NLP
+    and similar-resume search add `meaning`, worth 15 of the 100 (the other parts share
+    the remaining 85)."""
 
     total: int = Field(ge=0, le=100, description="Fit %. Relevance results are listed by it")
     coverage: int = Field(ge=0, le=100, description="Share of asked-for terms found at all")
