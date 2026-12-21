@@ -14,7 +14,14 @@ from app.models.search import (
 )
 from app.services.kb_core import core_skills
 from app.services.kb_service import KbService
-from app.services.search_service import SearchService, exact, meaningful, query_plan
+from app.services.search_service import (
+    SearchService,
+    exact,
+    meaningful,
+    query_concepts,
+    query_plan,
+    role_categories,
+)
 from tests.fakes.fake_resume_repository import FakeResumeRepository, new_resume
 from tests.fakes.fake_search_repository import FakeSearchRepository, highlight, row
 from tests.fakes.fake_skill_repository import FakeKbCandidateRepository, FakeSkillRepository
@@ -373,3 +380,15 @@ async def test_similar_to_a_missing_resume_is_not_found() -> None:
         await _service(FakeSearchRepository(), FakeResumeRepository()).similar(
             "f" * 24, SimilarRequest()
         )
+
+
+def test_a_category_naming_the_role_is_judged_in_titles_not_skills() -> None:
+    core = core_skills()
+    data, security, python = core["data"], core["security"], core["python"]
+    # "data scientist": data names the role; "data and python": data is a skill area.
+    assert role_categories([data], "senior data scientist") == ["data"]
+    assert role_categories([security], "Security Engineer in Austin") == ["security"]
+    assert role_categories([data, python], "data and python") == []
+    assert role_categories([python], "python developer") == []  # skills, not categories
+    concepts = query_concepts([data, python], ["data"])
+    assert [c.skill for c in concepts] == ["python"]

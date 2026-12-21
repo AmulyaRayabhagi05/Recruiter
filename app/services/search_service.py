@@ -41,7 +41,7 @@ from app.models.search import (
 )
 from app.models.skill import Skill, SkillKind
 from app.services.kb_graph import ngram_keys, term_key
-from app.services.kb_service import KbService
+from app.services.kb_service import KbService, skill_terms
 from app.services.match_score import (
     QUERY_SCALE,
     RESUME_SCALE,
@@ -166,19 +166,51 @@ def filter_concepts(plan: SearchPlan, known: dict[str, Skill]) -> list[Concept]:
     return skills + categories
 
 
-def query_concepts(skills: list[Skill]) -> list[Concept]:
+# Words that name a job: a category right before one describes the role, not a skill.
+ROLE_NOUNS = frozenset(
+    {"engineer", "engineers", "scientist", "scientists", "analyst", "analysts", "developer"}
+    | {"developers", "architect", "architects", "manager", "managers", "administrator"}
+    | {"admin", "specialist", "specialists", "consultant", "designer", "designers"}
+)
+
+
+def role_categories(skills: list[Skill], text: str | None) -> list[str]:
+    """Categories the query uses to name a role: "data" in "data scientist", "security"
+    in "security engineer". They are judged against job titles, not as skills: otherwise
+    "data scientist" ranked data engineers first, since they fit the data category best
+    (40 of the 100 points), and no data scientist reached the top 10."""
+    padded = f" {term_key(text or '')} "
+    return [
+        s.id
+        for s in skills
+        if s.kind is SkillKind.CATEGORY
+        and any(f" {t} {noun} " in padded for t in skill_terms(s) for noun in ROLE_NOUNS)
+    ]
+
+
+def query_concepts(skills: list[Skill], roles: list[str]) -> list[Concept]:
     # A category named in the query ("data", "security") is judged by fit, like a
-    # category filter, but it scores instead of filtering.
-    return [Concept(s.name, s.id, category=s.kind is SkillKind.CATEGORY) for s in skills]
+    # category filter, but it scores instead of filtering. One naming the role is a
+    # title item instead (see role_categories).
+    return [
+        Concept(s.name, s.id, category=s.kind is SkillKind.CATEGORY)
+        for s in skills
+        if s.id not in roles
+    ]
 
 
 def asked_of(
-    plan: SearchPlan, f: SearchFilters, concepts: list[Concept], words: list[str]
+    plan: SearchPlan,
+    f: SearchFilters,
+    concepts: list[Concept],
+    words: list[str],
+    roles: list[str] | None = None,
 ) -> Asked:
     return Asked(
         concepts=concepts,
         words=words,
         titles=plan.titles,
+        title_categories=roles or [],
         min_years=f.min_years,
         max_years=f.max_years,
         certifications=bool(f.certifications),
@@ -308,7 +340,9 @@ class SearchService:
         f = request.filters
         known = await self._kb.lookup([*f.skills, *f.categories, *f.certifications])
         plan = query_plan(request.q, f, request.sort, skills, known)
-        asked = asked_of(plan, f, query_concepts(skills) + filter_concepts(plan, known), words)
+        roles = role_categories(skills, request.q)
+        concepts = query_concepts(skills, roles) + filter_concepts(plan, known)
+        asked = asked_of(plan, f, concepts, words, roles)
         page = await self._results(plan, asked, _paging(request), request.sort)
         _log("search.keyword", started, page, skills=len(skills), words=len(words))
         understood = QueryUnderstanding(skills=[s.id for s in skills], words=words)
@@ -330,7 +364,9 @@ class SearchService:
             update={"places": [place] if place else []}
         )
         closeness = await self._closeness(meaning_text(phrases, skills, words), plan)
-        asked = asked_of(plan, f, query_concepts(skills) + filter_concepts(plan, known), words)
+        roles = role_categories(skills, text)
+        concepts = query_concepts(skills, roles) + filter_concepts(plan, known)
+        asked = asked_of(plan, f, concepts, words, roles)
         asked = replace(
             asked,
             title_words=phrases.title_words,
