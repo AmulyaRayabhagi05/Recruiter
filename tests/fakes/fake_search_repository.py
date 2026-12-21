@@ -70,6 +70,7 @@ class FakeSearchRepository:
         self.calls: list[tuple[int, str | None]] = []
         self.facet_calls = 0
         self.text_checks: list[list[ScoreTest]] = []
+        self.vocabulary_calls = 0
 
     async def search(self, plan: SearchPlan, limit: int, after: str | None) -> list[SearchRow]:
         self.plans.append(plan)
@@ -105,3 +106,23 @@ class FakeSearchRepository:
 
     async def known_place(self, candidates: list[str]) -> str | None:
         return next((c for c in candidates if c in self.places), None)
+
+    async def vocabulary(self) -> dict[str, list[FacetBucket]]:
+        self.vocabulary_calls += 1
+        counts: dict[str, dict[str, int]] = {"skill": {}, "title": {}, "location": {}}
+        for r in self.rows:
+            # Titles and places lower-cased, as the token index stores them.
+            values = {
+                "skill": r.skills,
+                "title": [(r.titles.now or "").lower()],
+                "location": [(r.location or "").lower()],
+            }
+            for kind, found in values.items():
+                for value in filter(None, found):
+                    counts[kind][value] = counts[kind].get(value, 0) + 1
+        return {
+            kind: [
+                FacetBucket(value=v, count=c) for v, c in sorted(found.items(), key=lambda x: -x[1])
+            ]
+            for kind, found in counts.items()
+        }

@@ -35,6 +35,7 @@ from app.repositories.mongo import create_client, get_database
 from app.repositories.resume_repository import MongoResumeRepository
 from app.repositories.skill_repository import MongoKbCandidateRepository, MongoSkillRepository
 from app.services.kb_service import KbService
+from app.services.suggest_service import Vocabulary
 from app.workers.ingest_worker import IngestWorker
 
 API_V1_PREFIX = "/api/v1"
@@ -109,6 +110,8 @@ def create_app() -> FastAPI:
     configure_logging(settings.log_level)
 
     app = FastAPI(title="Recruiter: Resume Search", version=settings.app_version, lifespan=lifespan)
+    # One cache of search-box terms per app (vs per request), so typing reuses it.
+    app.state.vocabulary = Vocabulary()
     register_request_middleware(app)
     register_error_handlers(app)
     app.include_router(health_router.router, prefix=API_V1_PREFIX)

@@ -42,7 +42,7 @@ flowchart LR
         IDX{{Atlas Search index<br/>+ Vector index}}
     end
 
-    R2[(Cloudflare R2<br/>PDF files)]
+    R2[(PDF files<br/>container disk)]
     LLM[[LLM API<br/>Groq / Gemini free tier]]
     CRON[[GitHub Actions cron<br/>KB growth job]]
 
@@ -252,22 +252,22 @@ flowchart LR
 | Branch | Runs | Deploys to |
 |---|---|---|
 | `feature/*` | unit tests with fakes | CI only |
-| `mock` | full app, fake LLM/embedder/storage, atlas-local | CI |
-| `staging` | real Atlas, real embedder/LLM | private Hugging Face Space |
-| `main` | production | Hugging Face Space |
+| `mock` | full app, fake LLM/embedder/storage, atlas-local | CI, and the free public demo on Render |
+| `staging` | real Atlas, real embedder/LLM | later (a paid host) |
+| `main` | production | later (a paid host) |
 
-## 9. Deployment (free stack)
+## 9. Deployment (free stack, what runs today)
 
 | Piece | Service | Free limit |
 |---|---|---|
-| API + worker container | Hugging Face Spaces (Docker) | 2 vCPU, 16 GB RAM. Sleeps after ~48 h idle |
-| DB + search + vectors | MongoDB Atlas M0 | 512 MB |
-| PDFs | Cloudflare R2 | 10 GB, no egress fees |
-| Query embeddings | fastembed (ONNX) in the container | free |
-| Ingest extraction | Groq or Gemini free tier | rate-limited |
-| CI/CD | GitHub Actions | free minutes |
+| API + UI container | Render free web service (Docker, `render.yaml`, branch `mock`) | 512 MB, 0.1 CPU. Sleeps after 15 idle min; ~1–2 min to wake |
+| DB + search + vectors | MongoDB Atlas M0, database `recruiter` | 512 MB |
+| PDFs | Container disk, unpacked at build from a public Hugging Face dataset | free (the R2 adapter stays for uploads at scale) |
+| Query embeddings | fastembed (ONNX, bge-small) baked into the image | free |
+| Job descriptions / ingest extraction | Groq free tier | rate-limited |
+| CI | GitHub Actions | free minutes |
 
-Cloudflare Workers (free) can't run this Python app with a model, and Cloudflare Containers need the $5/mo plan. So Cloudflare is used for R2 only. The same Docker image can move to Cloudflare Containers or Cloud Run later with no code change.
+Hugging Face Docker Spaces (the first plan, decision 002) now need a paid plan, and Cloudflare Workers can't run this Python app with a model. Render runs the same Docker image for $0 (decision 011). The image can move to Cloud Run or a paid host later with no code change.
 
 ---
 

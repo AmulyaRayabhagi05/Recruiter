@@ -7,17 +7,29 @@ them typed, validated and documented. Search changes nothing; it only reads.
 
 from typing import Annotated
 
-from fastapi import APIRouter, Body, Depends, Path
+from fastapi import APIRouter, Body, Depends, Path, Query
 
-from app.api.dependencies import get_search_service
+from app.api.dependencies import get_search_service, get_suggest_service
+from app.core.limits import MAX_QUERY_LEN
 from app.models.problem import problem_responses
-from app.models.search import SearchPage, SearchRequest, SimilarRequest
+from app.models.search import SearchPage, SearchRequest, SimilarRequest, Suggestion
 from app.services.search_service import SearchService
+from app.services.suggest_service import SuggestService
 
 router = APIRouter(prefix="/search", tags=["search"])
 similar_router = APIRouter(prefix="/resumes", tags=["search"])
 
 Service = Annotated[SearchService, Depends(get_search_service)]
+Suggest = Annotated[SuggestService, Depends(get_suggest_service)]
+
+
+@router.get("/suggest", response_model=list[Suggestion], responses=problem_responses(422, 502))
+async def suggest(
+    service: Suggest, q: Annotated[str, Query(max_length=MAX_QUERY_LEN)] = ""
+) -> list[Suggestion]:
+    """Completions for the search box as it is typed: skills, current job titles and
+    locations found in the resumes, commonest first. A GET, so browsers may cache it."""
+    return await service.suggest(q)
 
 
 @router.post("/keyword", response_model=SearchPage, responses=problem_responses(422, 502))

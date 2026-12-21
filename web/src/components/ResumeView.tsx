@@ -169,7 +169,15 @@ export function ResumeView({ resume, match }: { resume: Resume; match?: MatchSco
       )}
       {tab === "resume" &&
         (resume.file ? (
-          <iframe className="card pdf" title={`Resume of ${resume.name}`} src={`${fileUrl(resume.id)}?inline=true`} />
+          <section className="card pdf-card">
+            {/* Phones and some browsers don't show a PDF inside a page: the link always works. */}
+            <p className="pdf-open">
+              <a className="btn" href={`${fileUrl(resume.id)}?inline=true`} target="_blank" rel="noreferrer">
+                Open the PDF in a new tab
+              </a>
+            </p>
+            <iframe className="pdf" title={`Resume of ${resume.name}`} src={`${fileUrl(resume.id)}?inline=true`} />
+          </section>
         ) : (
           <p className="card muted">No original file was uploaded for this resume.</p>
         ))}

@@ -926,6 +926,67 @@
         }
       }
     },
+    "/api/v1/search/suggest": {
+      "get": {
+        "tags": [
+          "search"
+        ],
+        "summary": "Suggest",
+        "description": "Completions for the search box as it is typed: skills, current job titles and\nlocations found in the resumes, commonest first. A GET, so browsers may cache it.",
+        "operationId": "suggest_api_v1_search_suggest_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "default": "",
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Suggestion"
+                  },
+                  "title": "Response Suggest Api V1 Search Suggest Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {},
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {},
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        }
+      }
+    },
     "/api/v1/search/keyword": {
       "post": {
         "tags": [
@@ -2648,6 +2709,18 @@
             ],
             "title": "Title"
           },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
           "requirements": {
             "anyOf": [
               {
@@ -3986,6 +4059,40 @@
           "language"
         ],
         "title": "SpokenLanguage"
+      },
+      "Suggestion": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "description": "The whole query with its last words completed"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SuggestionKind"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count",
+            "description": "Resumes with this term"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "kind",
+          "count"
+        ],
+        "title": "Suggestion",
+        "description": "A completion of the search box, from terms the resumes actually hold."
+      },
+      "SuggestionKind": {
+        "type": "string",
+        "enum": [
+          "skill",
+          "title",
+          "location"
+        ],
+        "title": "SuggestionKind"
       },
       "TitleLevels": {
         "properties": {

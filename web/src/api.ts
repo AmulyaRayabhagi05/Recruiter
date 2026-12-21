@@ -150,11 +150,27 @@ export function search(mode: SearchMode, request: SearchRequest): Promise<Search
   return call(`/search/${mode}`, { method: "POST", body: JSON.stringify(request) });
 }
 
+export type Suggestion = { text: string; kind: "skill" | "title" | "location"; count: number };
+
+/** Completions for the search box from terms the resumes hold (skills, titles, places). */
+export function suggest(q: string): Promise<Suggestion[]> {
+  return call(`/search/suggest?${new URLSearchParams({ q })}`);
+}
+
 export function similar(id: string): Promise<SearchPage> {
   return call(`/resumes/${id}/similar`, { method: "POST", body: "{}" });
 }
 
 const OBJECT_ID = /^[0-9a-f]{24}$/;
+// A reference like "SYN-000123" or "HR-42": one word with letters, digits and a dash or
+// underscore. Words people search with ("c++", "ci-cd", "5+") never have all three.
+const REFERENCE = /^(?=.*\d)(?=.*[a-z])[a-z0-9]+(?:[-_][a-z0-9]+)+$/i;
+
+/** Whether a search box entry is a resume id (ours or the caller's reference), not words. */
+export function looksLikeId(q: string): boolean {
+  const t = q.trim();
+  return OBJECT_ID.test(t) || REFERENCE.test(t);
+}
 
 /** ID search: our 24-hex id, or else the caller's own external id. */
 export function getResume(id: string): Promise<Resume> {

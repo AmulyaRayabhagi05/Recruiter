@@ -126,3 +126,16 @@ def test_similar_resumes_route(client: TestClient, app: FastAPI) -> None:
     assert client.post(f"/api/v1/resumes/{'f' * 24}/similar").status_code == 404
     assert client.post("/api/v1/resumes/not-an-id/similar").status_code == 422
     assert client.post(f"/api/v1/resumes/{rid}/similar", json={"limit": 0}).status_code == 422
+
+
+def test_suggest_route_completes_from_the_resumes(
+    client: TestClient, repo: FakeSearchRepository
+) -> None:
+    res = client.get("/api/v1/search/suggest", params={"q": "cloud eng"})
+    assert res.status_code == 200
+    assert res.json() == [{"text": "cloud engineer", "kind": "title", "count": 1}]
+    assert client.get("/api/v1/search/suggest").json() == []
+    assert (
+        client.get("/api/v1/search/suggest", params={"q": "x" * (MAX_QUERY_LEN + 1)}).status_code
+        == 422
+    )

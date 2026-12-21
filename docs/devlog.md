@@ -93,3 +93,12 @@ One dated line per step. Newest at the bottom.
 - 2026-12-20: Match % gained a `preferred` part (weight 10). `/jobs` routes: read a description (Groq first, rules as fallback), match, save jobs, shortlist with notes (an array in the job, capped at 200 and added atomically). Jobs page in the UI: paste, edit chips, ranked list with the same side panel, shortlist tab. Decision 010.
 - 2026-12-20: Tried on the 11k set: a "Senior Data Engineer, Austin, 5+ years" description was read correctly by the LLM, and the top 5 were all senior data engineers in Austin. 1,618 candidates matched.
 - 2026-12-20: Job matching added to `scripts.benchmark` (cap 400 ms p95). Not recorded: the laptop was on battery, and back-to-back runs of unchanged code varied 2x (keyword p95 153–296 ms; the Phase 9 code measured in the same conditions was just as slow). The last fair measurement stays in `docs/eval/results.json` until a re-run on mains power.
+
+## UI polish after the public demo (`feature/11-ui-polish`)
+
+- 2026-12-20: One search box: a resume ID opens that resume (falls back to search when no resume has it), anything else runs plain-language search. The mode picker is gone.
+- 2026-12-20: Filters are checklists with counts (tick several); filters with no values are hidden; ticked ones show as chips below instead of being added beside the bar.
+- 2026-12-20: The side panel shows a loading card until the picked resume arrives (it showed blank or the previous person); the PDF tab has an "open in a new tab" button (phones can't show PDFs inline).
+- 2026-12-20: Phone layout (≤860 px: full-screen preview; ≤640 px: stacked header, larger touch targets). Shortlist rows get their card padding back.
+- 2026-12-20: Request words ("give", "show", "list", …) and common English function words are stopwords, so "give me python developers" no longer lists "give" as missing. Typo-catching uses only the conversational words, so "profiler" or "providers" stay real terms.
+- 2026-12-20: Type-ahead suggestions: `GET /api/v1/search/suggest` completes the last words typed from the commonest 1,000 skills, current titles and locations (one facet query, cached 10 min). README and architecture docs now describe the Render + Atlas + Groq stack (no Cloudflare).

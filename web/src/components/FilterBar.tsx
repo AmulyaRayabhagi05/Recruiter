@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import type { Facets } from "../api";
 import { label } from "../format";
 
@@ -16,11 +17,17 @@ const FACET: Record<FilterKey, keyof Facets> = {
   category: "categories",
   location: "locations",
 };
-const NAMES: Record<FilterKey, string> = { skill: "Skill", category: "Category", location: "Location" };
-const TOP = 15; // a dropdown, not a directory: the most common values only
+const NAMES: Record<FilterKey, string> = { skill: "Skills", category: "Categories", location: "Locations" };
+const HINT: Record<FilterKey, string> = {
+  skill: "People with every skill ticked",
+  category: "People in any category ticked",
+  location: "People in any place ticked",
+};
+const TOP = 15; // a short list, not a directory: the most common values only
 
-/** Pill-style filters above the results. The dropdowns list values from the facets of
- * the current results (with counts), so every choice is one that finds someone. */
+/** Filters as checklists: each opens a list of values from the current results' facets,
+ * with counts, so every choice finds someone. Several can be ticked. A filter with
+ * nothing to choose from is hidden. What is ticked shows as chips under the bar. */
 export function FilterBar({
   filters,
   facets,
@@ -34,66 +41,92 @@ export function FilterBar({
   onRemove: (key: FilterKey, value: string) => void;
   onSet: (key: "min_years" | "min_match", value: string) => void;
 }) {
-  const active = (Object.keys(FACET) as FilterKey[]).flatMap((key) =>
-    filters[key].map((value) => ({ key, value })),
-  );
+  // A tap outside an open checklist closes it (native <details> stays open otherwise).
+  useEffect(() => {
+    function close(event: MouseEvent) {
+      document.querySelectorAll("details.checklist[open]").forEach((d) => {
+        if (!d.contains(event.target as Node)) d.removeAttribute("open");
+      });
+    }
+    document.addEventListener("click", close);
+    return () => document.removeEventListener("click", close);
+  }, []);
+  const keys = Object.keys(FACET) as FilterKey[];
+  const active = keys.flatMap((key) => filters[key].map((value) => ({ key, value })));
+  const options = (key: FilterKey) => {
+    const picked = filters[key];
+    const counts = new Map((facets?.[FACET[key]] ?? []).map((b) => [b.value, b.count]));
+    const top = [...counts.keys()].filter((v) => !picked.includes(v)).slice(0, TOP);
+    // Ticked values stay listed (first) even when the narrowed results no longer count them.
+    return [...picked, ...top].map((value) => ({ value, count: counts.get(value) }));
+  };
+  const usable = keys.filter((key) => options(key).length > 0);
+
   return (
-    <div className="filter-bar">
-      {(Object.keys(FACET) as FilterKey[]).map((key) => (
+    <div className="filters">
+      <div className="filter-bar">
+        {usable.map((key) => (
+          <details key={key} className="checklist">
+            <summary className={`pill ${filters[key].length ? "on" : ""}`}>
+              {NAMES[key]}
+              {filters[key].length > 0 && ` · ${filters[key].length}`}
+            </summary>
+            <fieldset aria-label={NAMES[key]}>
+              <legend className="muted small">{HINT[key]}</legend>
+              {options(key).map(({ value, count }) => {
+                const checked = filters[key].includes(value);
+                return (
+                  <label key={value} className={checked ? "checked" : ""}>
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => (checked ? onRemove(key, value) : onAdd(key, value))}
+                    />
+                    <span>{label(value)}</span>
+                    {count !== undefined && <span className="muted small">{count.toLocaleString()}</span>}
+                  </label>
+                );
+              })}
+            </fieldset>
+          </details>
+        ))}
         <select
-          key={key}
-          aria-label={`Add ${NAMES[key].toLowerCase()} filter`}
-          className="pill"
-          value=""
-          onChange={(e) => onAdd(key, e.target.value)}
+          aria-label="Minimum years"
+          className={`pill ${filters.min_years ? "on" : ""}`}
+          value={filters.min_years}
+          onChange={(e) => onSet("min_years", e.target.value)}
         >
-          <option value="">{NAMES[key]}</option>
-          {(facets?.[FACET[key]] ?? [])
-            .filter((b) => !filters[key].includes(b.value))
-            .slice(0, TOP)
-            .map((b) => (
-              <option key={b.value} value={b.value}>
-                {label(b.value)} ({b.count})
-              </option>
-            ))}
+          <option value="">Any experience</option>
+          {[1, 2, 3, 5, 8, 10].map((n) => (
+            <option key={n} value={n}>
+              {n}+ years
+            </option>
+          ))}
         </select>
-      ))}
-      <select
-        aria-label="Minimum years"
-        className={`pill ${filters.min_years ? "on" : ""}`}
-        value={filters.min_years}
-        onChange={(e) => onSet("min_years", e.target.value)}
-      >
-        <option value="">Any experience</option>
-        {[1, 2, 3, 5, 8, 10].map((n) => (
-          <option key={n} value={n}>
-            {n}+ years
-          </option>
-        ))}
-      </select>
-      <select
-        aria-label="Minimum match"
-        className={`pill ${filters.min_match ? "on" : ""}`}
-        value={filters.min_match}
-        onChange={(e) => onSet("min_match", e.target.value)}
-      >
-        <option value="">Any match</option>
-        {[50, 60, 70, 80, 90].map((n) => (
-          <option key={n} value={n}>
-            {n}%+ match
-          </option>
-        ))}
-      </select>
-      {active.map(({ key, value }) => (
-        <button
-          key={key + value}
-          className="pill on"
-          onClick={() => onRemove(key, value)}
-          aria-label={`Remove ${label(value)}`}
+        <select
+          aria-label="Minimum match"
+          className={`pill ${filters.min_match ? "on" : ""}`}
+          value={filters.min_match}
+          onChange={(e) => onSet("min_match", e.target.value)}
         >
-          {label(value)} ✕
-        </button>
-      ))}
+          <option value="">Any match</option>
+          {[50, 60, 70, 80, 90].map((n) => (
+            <option key={n} value={n}>
+              {n}%+ match
+            </option>
+          ))}
+        </select>
+      </div>
+      {active.length > 0 && (
+        <div className="active-filters" aria-label="Active filters">
+          <span className="muted small">Filtered by</span>
+          {active.map(({ key, value }) => (
+            <button key={key + value} className="chip ok" onClick={() => onRemove(key, value)} aria-label={`Remove ${label(value)}`}>
+              {label(value)} ✕
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

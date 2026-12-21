@@ -14,7 +14,7 @@ from pymongo.asynchronous.database import AsyncDatabase
 from pymongo.errors import OperationFailure, PyMongoError
 
 from app.core.errors import InputValidationError, UpstreamError
-from app.core.limits import FACET_SIZE
+from app.core.limits import FACET_SIZE, SUGGEST_VOCAB
 from app.models.search import (
     FacetBucket,
     Facets,
@@ -83,6 +83,10 @@ FACET_PATHS = {
     "certifications": "certifications.skills",
     "languages": "languages.language",
 }
+
+# Terms the search box completes, by kind. The current title only: older titles would
+# suggest roles people have left.
+VOCAB_PATHS = {"skill": "skills", "title": "titles.now", "location": "location"}
 
 ROW_FIELDS: Document = {
     "external_id": 1,
@@ -347,6 +351,31 @@ def facet_stage(plan: SearchPlan) -> Document:
     }
 
 
+def vocabulary_stage() -> Document:
+    facets = {
+        kind: {"type": "string", "path": path, "numBuckets": SUGGEST_VOCAB}
+        for kind, path in VOCAB_PATHS.items()
+    }
+    every = {"exists": {"path": "name"}}
+    return {
+        "$searchMeta": {
+            "index": RESUME_SEARCH_INDEX,
+            "facet": {"operator": every, "facets": facets},
+        }
+    }
+
+
+def to_vocabulary(meta: Document) -> dict[str, list[FacetBucket]]:
+    buckets = meta.get("facet", {})
+    return {
+        kind: [
+            FacetBucket(value=b["_id"], count=b["count"])
+            for b in buckets.get(kind, {}).get("buckets", [])
+        ]
+        for kind in VOCAB_PATHS
+    }
+
+
 def to_highlight(raw: Document) -> Highlight:
     path = raw["path"]
     texts = raw.get("texts", [])
@@ -436,6 +465,10 @@ class MongoSearchRepository:
         except PyMongoError as exc:
             raise _unavailable(exc) from exc
         return to_facets(metas[0] if metas else {})
+
+    async def vocabulary(self) -> dict[str, list[FacetBucket]]:
+        metas = await self._run([vocabulary_stage()])
+        return to_vocabulary(metas[0] if metas else {})
 
 
 def _unavailable(exc: PyMongoError) -> UpstreamError:

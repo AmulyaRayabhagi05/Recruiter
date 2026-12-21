@@ -88,10 +88,33 @@ STOPWORDS = frozenset(
     | {"good", "great", "strong", "solid", "plus", "etc", "knows", "know", "knowledge"}
     | {"worked", "working", "work", "works", "skilled", "skills", "skill", "background"}
     | {"familiar", "familiarity", "using", "use", "used", "role", "position", "job"}
+    # asking for results ("give me python developers", "show all data engineers")
+    | {"give", "gives", "show", "shows", "get", "gets", "got", "bring", "send", "list", "tell"}
+    | {"help", "make", "let", "lets", "see", "fetch", "pull", "return", "provide", "suggest"}
+    | {"recommend", "match", "matches", "matching", "results", "result", "profiles", "profile"}
+    # the rest of the common English function words (as in standard stopword lists),
+    # leaving out any that is also a tech term ("it", "go", "r", "c")
+    | {"all", "each", "every", "both", "few", "many", "much", "most", "other", "others"}
+    | {"such", "only", "own", "same", "too", "no", "nor", "there", "here", "where", "when"}
+    | {"why", "how", "what", "whats", "while", "once", "again", "further", "then", "now"}
+    | {"he", "she", "him", "her", "his", "hers", "himself", "herself", "itself", "myself"}
+    | {"yours", "ours", "theirs", "themselves", "ourselves", "yourself", "yourselves"}
+    | {"am", "being", "having", "doing", "may", "might", "must", "shall", "ought"}
+    | {"up", "down", "out", "off", "over", "under", "above", "below", "between", "through"}
+    | {"during", "before", "after", "against", "among", "around", "within", "without"}
+    | {"because", "until", "since", "though", "although", "whether", "either", "neither"}
+    | {"well", "even", "still", "yet", "already", "always", "often", "ever", "never"}
 )
-# Long filler words, for catching their typos ("experinece", "somone"). 0.85 keeps real
-# words that merely look alike ("experiment" scores 0.80 against "experience").
-_LONG_STOPWORDS = tuple(w for w in STOPWORDS if len(w) >= 6)
+# Long words of the recruiter talking, for catching their typos ("experinece", "somone").
+# 0.85 keeps real words that merely look alike ("experiment" scores 0.80 against
+# "experience"). Only these, not every stopword: "profiler" is 0.93 against "profile" and
+# "providers" 0.88 against "provide", and both are real search terms.
+_TYPO_PRONE = (
+    "experience", "experienced", "looking", "someone", "somebody", "candidate", "candidates",
+    "applicant", "applicants", "preferably", "preferred", "ideally", "knowledge", "familiar",
+    "familiarity", "background", "worked", "working", "skilled", "hiring", "really", "please",
+)  # fmt: skip
+_LONG_STOPWORDS = tuple(w for w in _TYPO_PRONE if len(w) >= 6)
 TYPO_RATIO = 0.85
 
 CARD_FIELDS = set(SearchHit.model_fields) - {"match", "highlights"}
