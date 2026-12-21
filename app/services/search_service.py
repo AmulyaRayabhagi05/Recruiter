@@ -5,6 +5,8 @@
 - **NLP**: the same, plus phrases ("5+ years", "in Austin", "AWS certified" filter;
   "senior" scores) and meaning: resumes close to the query's meaning earn up to 15 of 100.
 - **similar**: resumes like one resume (its used skills, years, current title, meaning).
+- **job**: resumes against a job description's requirements, as read and edited by the
+  recruiter: required skills, nice-to-haves (a smaller bonus), title, years, places, certs.
 
 What was asked becomes the match-% clauses (app/services/match_score.py); the search engine
 scores every result by them, so relevance order is match % order on every page. The
@@ -22,6 +24,7 @@ from app.core.limits import MAX_HIGHLIGHTS, MAX_SIMILAR_SKILLS, SEMANTIC_POOL
 from app.interfaces.embedder import Embedder
 from app.interfaces.resume_repository import ResumeRepository
 from app.interfaces.search_repository import SearchRepository
+from app.models.posting import MatchRequest, Requirements
 from app.models.resume import Resume
 from app.models.search import (
     Facets,
@@ -296,7 +299,45 @@ def similar_asked(source: Resume, plan: SearchPlan, known: dict[str, Skill]) -> 
     )
 
 
-def _paging(request: SearchRequest) -> Paging:
+def job_concepts(terms: list[str], known: dict[str, Skill]) -> list[Concept]:
+    """A job's skills as concepts: KB skills by id (a category judged by fit), the rest as
+    the words written."""
+    out: dict[str, Concept] = {}
+    for term in terms:
+        s = known.get(term_key(term))
+        c = Concept(s.name, s.id, s.kind is SkillKind.CATEGORY) if s else Concept(term_key(term))
+        out.setdefault(c.skill or c.term, c)
+    return list(out.values())
+
+
+def job_plan(r: Requirements, known: dict[str, Skill]) -> SearchPlan:
+    # Places as phrases (vs exact values): "Austin" matches "Austin, TX". Years only score
+    # (a band, like "senior"): a 4-year candidate for a 5+ job is shown, a little lower.
+    plan = filter_plan(SearchFilters(certifications=r.certifications), known)
+    return plan.model_copy(update={"places": exact(r.locations)})
+
+
+def job_asked(
+    r: Requirements, known: dict[str, Skill], title_skills: list[Skill], title_words: list[str]
+) -> Asked:
+    """What a job asks: required skills score fully, nice-to-haves are a bonus that is
+    never missing (the user's rule, 2026-12-20), the title is judged against job titles."""
+    required = job_concepts(r.skills, known)
+    have = {c.skill or c.term for c in required}
+    preferred = [c for c in job_concepts(r.nice_to_have, known) if (c.skill or c.term) not in have]
+    asks_years = r.min_years is not None or r.max_years is not None
+    return Asked(
+        concepts=required,
+        preferred=preferred,
+        title_words=meaningful(title_words),
+        title_categories=role_categories(title_skills, r.title),
+        years_band=(r.min_years or 0.0, r.max_years) if asks_years else None,
+        certifications=bool(r.certifications),
+        requirements=bool(r.locations),
+    )
+
+
+def _paging(request: SearchRequest | MatchRequest) -> Paging:
     return Paging(request.limit, request.cursor, request.min_match)
 
 
@@ -410,6 +451,32 @@ class SearchService:
             skills=[c.skill for c in asked.concepts if c.skill],
             words=asked.title_words,
             meaning=asked.closeness is not None,
+        )
+        return page.model_copy(update={"understood": understood})
+
+    async def job(self, request: MatchRequest) -> SearchPage:
+        """Resumes against a job's requirements, best match first.
+
+        Raises like `keyword`."""
+        started = time.perf_counter()
+        r = request.requirements
+        known = await self._kb.lookup([*r.skills, *r.nice_to_have, *r.certifications])
+        title_skills = (await self._kb.read_query(r.title))[0] if r.title else []
+        asked = job_asked(r, known, title_skills, term_key(r.title or "").split())
+        plan = job_plan(r, known)
+        names = [c.term for c in [*asked.concepts, *asked.preferred]]
+        closeness = await self._closeness(" ".join([r.title or "", *names]).strip(), plan)
+        asked = replace(asked, closeness=closeness)
+        page = await self._results(plan, asked, _paging(request), SortOrder.RELEVANCE)
+        _log("search.job", started, page, skills=len(names), words=len(asked.title_words))
+        understood = QueryUnderstanding(
+            skills=[c.skill for c in asked.concepts if c.skill],
+            words=asked.title_words,
+            min_years=r.min_years,
+            max_years=r.max_years,
+            locations=plan.places,
+            certifications=plan.cert_skills,
+            meaning=closeness is not None,
         )
         return page.model_copy(update={"understood": understood})
 
