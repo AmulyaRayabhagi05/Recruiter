@@ -1,8 +1,10 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import type { Resume, SearchHit } from "../api";
 import { getResume } from "../api";
 import { useLoad } from "../useLoad";
+import type { Pager } from "../usePaged";
+import { PageNav } from "./PageNav";
 import { ResultCard } from "./ResultCard";
 import { ResumeView } from "./ResumeView";
 
@@ -13,9 +15,7 @@ export function ResultList({
   error,
   loaded,
   items,
-  cursor,
-  loadingMore,
-  onMore,
+  pager,
   selected,
   onSelect,
   onClose,
@@ -25,9 +25,7 @@ export function ResultList({
   error: string | null;
   loaded: boolean;
   items: SearchHit[];
-  cursor: string | null;
-  loadingMore: boolean;
-  onMore: () => void;
+  pager: Pager;
   selected: SearchHit | undefined;
   onSelect: (id: string) => void;
   onClose: () => void;
@@ -35,9 +33,12 @@ export function ResultList({
 }) {
   const preview = useLoad(selected?.id ?? null, () => getResume(selected!.id));
   const current = preview.data?.id === selected?.id ? preview.data : null;
+  const list = useRef<HTMLElement>(null);
+  // A new page starts at its top, not where the last one was scrolled to.
+  useEffect(() => list.current?.scrollIntoView?.({ block: "start", behavior: "smooth" }), [pager.page]);
   return (
     <div className={`split ${selected ? "open" : ""}`}>
-      <section className="card list" aria-label="Results">
+      <section className="card list" aria-label="Results" ref={list}>
         <header className="list-head">{head}</header>
         {error && <p className="error" role="alert">{error}</p>}
         {loaded && items.length === 0 && (
@@ -48,11 +49,7 @@ export function ResultList({
             <ResultCard key={hit.id} hit={hit} selected={hit.id === selected?.id} onSelect={() => onSelect(hit.id)} />
           ))}
         </ul>
-        {cursor && (
-          <button className="btn more" onClick={onMore} disabled={loadingMore}>
-            {loadingMore ? "Loading…" : "Show more"}
-          </button>
-        )}
+        <PageNav {...pager} />
       </section>
       {selected && (
         <section className="preview" aria-label="Preview">

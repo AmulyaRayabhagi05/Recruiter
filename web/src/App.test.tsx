@@ -127,18 +127,71 @@ describe("search page", () => {
     expect(calls[0].body).not.toHaveProperty("q");
   });
 
-  it("loads more results with the cursor", async () => {
+  it("pages through results with numbers, Previous and Next", async () => {
+    // Eight pages of one person each; page n's cursor is "c<n>". Page 6 fails once.
+    let failed = false;
     const calls = renderAt("/?q=python", {
       ...SEARCH,
-      "POST /search/nlp": (body) =>
-        (body as { cursor?: string }).cursor
-          ? { body: page([hit(ID_B, "Grace Hopper")]) }
-          : { body: page([hit(ID_A, "Ada Lovelace")], { next_cursor: "c1", total: 2 }) },
+      "POST /search/nlp": (body) => {
+        const n = Number((body as { cursor?: string }).cursor?.slice(1) ?? 1);
+        if (n === 6 && !failed) {
+          failed = true;
+          return { status: 502, body: { detail: "Search is unavailable right now" } };
+        }
+        return { body: page([hit(`${n}`.repeat(24), `Person ${n}`)], { next_cursor: n < 8 ? `c${n + 1}` : null, total: 8 }) };
+      },
     });
-    await userEvent.click(await screen.findByRole("button", { name: "Show more" }));
-    expect(await screen.findByRole("button", { name: /Grace Hopper/ })).toBeInTheDocument();
-    expect(calls.find((c) => c.route === "POST /search/nlp" && c.body && (c.body as { cursor?: string }).cursor === "c1")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Show more" })).not.toBeInTheDocument();
+    const pages = await screen.findByRole("navigation", { name: "Pages" });
+    expect(within(pages).getByText("Page 1 of 8")).toBeInTheDocument();
+    expect(within(pages).getByRole("button", { name: "‹ Previous" })).toBeDisabled();
+    // Only pages seen and the next one can be opened.
+    expect(within(pages).getAllByRole("button", { name: /^Page \d/ }).map((b) => b.textContent)).toEqual(["1", "2"]);
+
+    for (let n = 2; n <= 5; n++) {
+      await userEvent.click(within(pages).getByRole("button", { name: "Next ›" }));
+      expect(await screen.findByRole("button", { name: new RegExp(`Person ${n}`) })).toBeInTheDocument();
+    }
+    expect(screen.queryByRole("button", { name: /Person 4/ })).not.toBeInTheDocument();
+    expect(within(pages).getByRole("button", { name: "Page 5" })).toHaveAttribute("aria-current", "page");
+    expect(within(pages).queryByText("…")).not.toBeInTheDocument(); // 1 2 3 4 [5] 6
+
+    await userEvent.click(within(pages).getByRole("button", { name: "Page 6" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Search is unavailable right now");
+    await userEvent.click(within(pages).getByRole("button", { name: "Page 6" }));
+    expect(await screen.findByRole("button", { name: /Person 6/ })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(within(pages).getByText("…")).toBeInTheDocument(); // 1 … 3 4 5 [6] 7
+
+    // Back to a page already seen: no new request.
+    const before = calls.length;
+    await userEvent.click(within(pages).getByRole("button", { name: "Page 1" }));
+    expect(await screen.findByRole("button", { name: /Person 1/ })).toBeInTheDocument();
+    expect(calls.length).toBe(before);
+    expect(calls.some((c) => (c.body as { cursor?: string } | undefined)?.cursor === "c2")).toBe(true);
+  });
+
+  it("hides the match % for a keyword search without a skill", async () => {
+    const plain = { skills: [], words: ["acme"], min_years: null, max_years: null, locations: [], certifications: [], seniority: null, meaning: false };
+    renderAt("/?q=acme&mode=keyword", { ...SEARCH, "POST /search/keyword": { body: page([hit(ID_A, "Ada Lovelace")], { understood: plain }) } });
+    await screen.findByText("1 result");
+    expect(screen.queryByTitle("Match %")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Minimum match")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Ada Lovelace/ }));
+    expect(await screen.findByRole("heading", { name: "Ada Lovelace" })).toBeInTheDocument();
+    expect(screen.queryByText(/of what you asked for was found/)).not.toBeInTheDocument();
+  });
+
+  it("keeps the match % for a keyword search with a skill", async () => {
+    renderAt("/?q=python&mode=keyword", SEARCH); // understood.skills = ["python"]
+    await screen.findByText("1 result");
+    expect(screen.getByTitle("Match %")).toHaveTextContent("71%");
+    expect(screen.getByLabelText("Minimum match")).toBeInTheDocument();
+  });
+
+  it("shows no page numbers for a single page", async () => {
+    renderAt("/?q=python", SEARCH);
+    await screen.findByText("2 results");
+    expect(screen.queryByRole("navigation", { name: "Pages" })).not.toBeInTheDocument();
   });
 
   it("finds one resume by id, without filters", async () => {

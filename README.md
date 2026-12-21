@@ -2,7 +2,7 @@
 
 Search about 11k PDF resumes three ways (pick one beside the search box). While you type, the box suggests completions from the skills, job titles and places the resumes actually hold:
 
-- **Keyword**: exact company / title / skill matches, fuzzy text, synonyms, and category browsing with counts. A place typed anywhere ("python austin tx", "remote kubernetes") filters by location, like the Location filter.
+- **Keyword**: exact company / title / skill matches, fuzzy text, synonyms, and category browsing with counts. A place typed anywhere ("python austin tx", "remote kubernetes") filters by location, like the Location filter. Keyword results show a match % only when a skill was searched (used at work vs only listed); for a company, word or place everyone listed has it, so there is no %.
 - **NLP / intent**: plain language. "senior python engineer in Austin, 5+ years, AWS certified" turns the years, place and certificate into filters; "senior" and the query's meaning (bge-small embeddings) add to the score. A search for **cloud** also finds a resume that only says **AWS**.
 - **ID**: open a resume by ID, or find resumes **similar** to it.
 
@@ -170,7 +170,7 @@ npm run coverage   # tests (also part of python -m scripts.check)
 Three parts: **Search** (natural language, keywords or resume ID, with type-ahead
 suggestions from the portal; checklist filters with counts, where only filters
 with values appear and the ticked ones show as chips below; results with match % and a side panel
-for the selected resume, full screen on phones), **Resume** (`/resumes/<id>`: the full
+for the selected resume, full screen on phones; numbered pages with Previous / Next), **Resume** (`/resumes/<id>`: the full
 profile, match breakdown and the 5 most similar candidates) and **Jobs** (`/jobs`: paste a
 job description, check and edit the requirements read from it as chips, see candidates
 ranked by match %, and shortlist them with notes). Choices: decisions 009 and 010.
