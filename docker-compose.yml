@@ -4,6 +4,10 @@
 services:
   mongo:
     image: mongodb/mongodb-atlas-local:8.0
+    # Fixed (vs the random container id): the image names its replica set after the
+    # hostname and stores that name in the volume, so a recreated container with a new id
+    # can't find itself in the set and shuts down after a minute.
+    hostname: mongo
     ports:
       # MONGO_PORT=27018 if a local MongoDB service already holds 27017.
       - "${MONGO_PORT:-27017}:27017"
